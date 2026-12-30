@@ -56,7 +56,7 @@ Tenant                      known to Kontiner
 
 ## Registry
 
-Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk.
+Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It is the only registry that Dermaga supports for now, also in small installations. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk, which is accepted.
 
 Harbor runs as a Box on a worker with a large disk. It cannot have the name of a system Box, because Kontiner always places those on `master-worker-node`. The operator owns it.
 
@@ -138,9 +138,8 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 
 ## Open questions
 
-1. **Registry for small installations.** Harbor can need more than the application itself on a small server. Support Kontiner's own registry too, or only Harbor?
-2. **GitHub sign-in to Harbor.** A Harbor hosting company documents OIDC sign-in mapped to robot accounts. It is not confirmed for open source Harbor. Without it, Dermaga checks GitHub's token and creates a short-lived robot account.
-3. **Registry on one node.** If that node is down, builds cannot push and other nodes cannot pull new images.
-4. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
-5. **Dermaga's certificate.** How it is stored and renewed.
-6. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
+1. **GitHub sign-in to Harbor.** A Harbor hosting company documents OIDC sign-in mapped to robot accounts. It is not confirmed for open source Harbor. Without it, Dermaga checks GitHub's token and creates a short-lived robot account.
+2. **Registry on one node.** If that node is down, builds cannot push and other nodes cannot pull new images.
+3. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
+4. **Dermaga's certificate.** How it is stored and renewed.
+5. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
