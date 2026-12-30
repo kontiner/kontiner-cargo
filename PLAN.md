@@ -143,6 +143,7 @@ Later, not in the first version. Dermaga shows the CPU, memory, and disk that ea
    - In a Box or tenant with a limit, a workload that sets none gets a default. Without a limit, everything runs as before.
    - The short overlap during a rollout does not count, but is limited.
    - Lowering a quota stops nothing that runs.
+   - A volume can only grow. Files outside volumes are limited per instance, 1 GiB by default.
    - Btrfs quotas slow snapshots down. Measure that first.
 5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before selling to strangers.
 
