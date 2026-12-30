@@ -1,0 +1,146 @@
+# Dermaga: plan
+
+Dermaga deploys applications from GitHub repositories on [Kontiner](https://github.com/savana-id/kontiner), as Dokploy does on Docker Swarm. Dermaga decides what runs. Kontiner runs it and enforces the limits.
+
+Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at v0.1.64 on the same day. **Nothing is built yet.** Dermaga starts after Kontiner has tenants.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Shape | A separate project on top of Kontiner | Kontiner stays a general orchestrator |
+| Users | Many people, including those who sell hosting | Needs tenants in Kontiner |
+| Where it runs | A system Box on `master-worker-node` | As the portal and Traefik do. A name such as `plugin-dermaga` makes it a system Box without a change in Kontiner |
+| Access to Kontiner | The new Platform role, not an operator certificate | A break-in must not reach nodes and system Boxes |
+| Content of a Box | One application or one template | Small manifests; a rollback or delete touches nothing else |
+| Projects and environments | Kept in Dermaga, and set as labels on Boxes | Kontiner does not need to know them |
+| Builds | GitHub Actions in the customer's repository; an own builder later | Customer code is built on GitHub's runners, not on our servers |
+| Images | A registry reachable from the internet; Harbor for now | Private images on ghcr.io would make each customer create a token by hand |
+| Who deploys a new image | Dermaga, through the Go SDK | Kontiner's API stays closed to the internet |
+| Certificates | Kontiner gets them from Let's Encrypt | Helps users without Dermaga too |
+
+## Model
+
+```
+Tenant                      known to Kontiner
+└── Project                 Dermaga only
+    └── Environment         Dermaga only: production, staging
+        └── Box             known to Kontiner: one application or template
+```
+
+- Boxes reach each other only through a Service that is shared with `shareWith`, and only within one environment. Dermaga chooses what is shared; Kontiner's firewall enforces it.
+- `shareWith` is stored in the revision of the Box that offers the Service. Rolling that Box back can bring back an old list, so Dermaga checks the list again after a rollback.
+
+## From push to running
+
+1. The customer installs Dermaga's GitHub App and picks a repository.
+2. Dermaga writes a workflow file to it. The App needs permission to write workflows.
+3. Each push builds the image in GitHub Actions, with the repository's Dockerfile, or with Railpack if it has none.
+4. The workflow pushes the image to the registry, tagged with the commit.
+5. Dermaga sets the image, by digest, on the Workload.
+6. Kontiner rolls it out, checks readiness, and restores the last revision if it fails.
+7. Dermaga shows the build's status from GitHub and the result of the rollout.
+
+### GitHub App
+
+- One App per Dermaga installation. Each customer installs it on their own account or organization.
+- Dermaga records which tenant an installation belongs to, and refuses its use by another tenant.
+- GitHub tokens are short-lived and cover only the repositories that the customer picked.
+- The signature of every webhook is checked first.
+
+### Preview deployments
+
+- Each pull request gets a temporary Box with its own subdomain, such as `toko-pr-42`. It is deleted when the pull request is closed.
+- Previews count toward the tenant's quota, with a limit on how many run at once, for example three.
+- The database is new and empty, never a copy of production. Sample data comes from a seed script in the repository.
+
+## Registry
+
+Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk.
+
+Harbor runs as a Box on a worker with a large disk. It cannot have the name of a system Box, because Kontiner always places those on `master-worker-node`. The operator owns it.
+
+Before the registry is opened to the internet:
+
+- **Sign-in without a stored secret.** A GitHub Actions job can ask for an OIDC token that names its repository. It is checked and exchanged for a short permission to push.
+- **Tenants are kept apart.** A repository can push only to its own tenant's images, and a Box can use only its own tenant's images from this registry.
+- **No anonymous access,** and sign-in attempts are limited.
+- **Retention.** The last five images of each application are kept, plus the one in use. They count toward the tenant's disk quota.
+
+Kontiner's own registry is not ready for this: one `push` account can overwrite every image, and one `pull` account can read them all.
+
+## Templates and databases
+
+- **Catalogs.** Templates live in versioned catalog repositories, apart from Dermaga. Anyone can make a catalog, and Dermaga shows which ones are official. Updating a catalog does not change what is already installed.
+- **Content.** A template holds Box manifests, the fields of its form, and which Secrets to generate. It names images by digest, and workers pull them from where they are published.
+- **One-click database.** Dermaga generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`.
+- **Shared services.** A template brings its own Redis or database by default. The user can choose one that already runs in the same environment.
+
+### Docker Compose import
+
+Only a way in, for people who come from Dokploy or Coolify. One file becomes one Box.
+
+| Compose | Kontiner |
+|---|---|
+| `services` | Workloads |
+| Named volumes | Volumes |
+| `ports` | Services, and an Ingress for HTTP |
+| `environment`, `env_file` | `env`, Configs, or Secrets |
+| `privileged`, `network_mode: host`, host bind mounts, `docker.sock` | Refused, with a clear message |
+
+Containers in Kontiner have no Linux capabilities, and applications listen on port 1024 or above. The importer checks for images that start as root or use port 80 before it applies anything.
+
+## Domains and HTTPS
+
+- Every application gets a subdomain, such as `toko-web.apps.example.com`, under one wildcard certificate.
+- For their own domain, customers point DNS at the server and prove ownership with a TXT record. The certificate is made after that.
+- A hostname has one owner. Kontiner refuses one that another tenant uses.
+
+## Kontiner changes needed first
+
+### Tenants
+
+1. **Names.** A Box is identified by its tenant and its name, such as `acme/web`. Users write only `web`: the tenant comes from their certificate. Existing Boxes move to the tenant `default`. Volumes, Secrets, logs, and DNS follow the same rule.
+2. **Roles,** beside the operator, who still controls the whole cluster:
+
+   | Role | For | May | May not |
+   |---|---|---|---|
+   | Tenant admin | Customers | Everything in the tenant's Boxes, with delete, `exec`, and Secrets | Nodes, plugins, system Boxes, other tenants |
+   | Tenant deployer | Customers' CI | Deploy, roll back, read logs | Delete a Box, `exec`, other tenants |
+   | Platform | Dermaga | Create tenants, set quotas, act for any tenant | Nodes and system Boxes |
+
+   Each action of the Platform role is logged with its tenant.
+3. **Network.** `shareWith` across tenants is refused. Containers may reach the internet, but not the nodes, private networks, cloud metadata addresses, or port 25. Only an operator can make an exception, per tenant.
+4. **Quotas** on CPU, memory, disk, Boxes, and instances.
+   - A manifest that goes over is refused at apply, with what it needs and what is left. The largest number of replicas counts, also with autoscaling.
+   - A CPU limit is required for tenants, with a default.
+   - The short overlap during a rollout does not count, but is limited.
+   - Lowering a quota stops nothing that runs.
+   - Disk needs a volume size in the manifest and Btrfs quotas, which slow snapshots down. Measure that first.
+5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before selling to strangers.
+
+### Other changes
+
+| Need | Today | To add |
+|---|---|---|
+| Labels on a Box | Metadata holds only a name | Labels for project and environment |
+| One-time Job | Only CronJobs, on a schedule | A Job without a schedule, for example for database migrations |
+| Hostname owner | Conflicts are checked only within one Box | One owner in the whole cluster |
+| Automatic HTTPS | Self-signed or your own certificate | Certificates from Let's Encrypt, renewed by the master |
+
+## Build order
+
+1. **Tenants in Kontiner:** names and migration, then roles, network limits, quotas, and disk quotas last.
+2. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
+3. **Dermaga:** GitHub App, build, and deploy of one application.
+4. **Databases and templates,** then Compose import.
+5. **Preview deployments** and customers' own domains.
+
+## Open questions
+
+1. **Registry for small installations.** Harbor can need more than the application itself on a small server. Support Kontiner's own registry too, or only Harbor?
+2. **GitHub sign-in to Harbor.** A Harbor hosting company documents OIDC sign-in mapped to robot accounts. It is not confirmed for open source Harbor. Without it, Dermaga checks GitHub's token and creates a short-lived robot account.
+3. **Registry on one node.** If that node is down, builds cannot push and other nodes cannot pull new images.
+4. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
+5. **Dermaga's certificate.** How it is stored and renewed.
+6. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
