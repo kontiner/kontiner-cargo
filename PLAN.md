@@ -81,6 +81,26 @@ Two separate products. They are not merged, and the portal keeps its name for no
 - Previews count toward the tenant's quota, with a limit on how many run at once, for example three.
 - The database is new and empty, never a copy of production. Sample data comes from a seed script in the repository.
 
+### Logs and rollback
+
+- **Build logs:** the status and a link to GitHub Actions, where the full log is.
+- **Application logs** are shown in Dermaga. Older ones come from Loki, if monitoring is installed.
+- **Rollback** with one click to one of the last five deploys, the ones whose images are kept.
+- **After a rollback, automatic deploys stop** until the user turns them on again. Otherwise the next push could bring the broken version back.
+- A rollback restores the application, not the content of its database. Dermaga says so before the user confirms.
+
+## Technology
+
+The same as Kontiner Portal, so that moving between the two is easy. Components are not shared.
+
+| Part | Choice |
+|---|---|
+| Backend | Go, with Kontiner's Go SDK |
+| Frontend | SvelteKit with TypeScript, Bits UI, and Tailwind CSS |
+| Database | PostgreSQL, unlike the portal's SQLite, so that Dermaga can run more than one replica |
+
+As a system Box, every replica runs on `master-worker-node`. More replicas allow updates without downtime, but do not help when that node is down. Applications keep running then; only Dermaga stops.
+
 ## Registry
 
 Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It is the only registry that Dermaga supports for now, also in small installations. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk, which is accepted.
