@@ -9,7 +9,7 @@ Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at 
 | Topic | Decision | Why |
 |---|---|---|
 | Shape | A separate project on top of Kontiner | Kontiner stays a general orchestrator |
-| Interface | A public API and MCP; no web interface | The first user is a hosting website that already has one and wants to add deploys from GitHub |
+| Interface | A public API and MCP; no web interface | The first user is deployaja.id. It already has a website, sign-in, and customer accounts, and adds deploys from GitHub |
 | Users | Websites that sell hosting, and companies with their own internal site | Needs tenants in Kontiner |
 | Where it runs | A system Box on `master-worker-node` | As the portal and Traefik do. A name such as `plugin-dermaga` makes it a system Box without a change in Kontiner |
 | Access to Kontiner | The new Platform role, not an operator certificate | A break-in must not reach nodes and system Boxes |
@@ -212,7 +212,7 @@ Later, not in the first version. The API gives the CPU, memory, and disk that ea
    - Lowering a quota stops nothing that runs.
    - A volume can only grow. Files outside volumes are limited per instance, 1 GiB by default.
    - Btrfs quotas slow snapshots down. Measure that first.
-5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before selling to strangers.
+5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before deployaja.id offers this to customers who do not know each other.
 
 ### Other changes
 
@@ -244,3 +244,4 @@ The first version is done when a website can connect a repository and show the r
 3. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
 4. **Dermaga's certificate.** How it is stored and renewed.
 5. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
+6. **One node carries the entrance.** Dermaga and Traefik run on `master-worker-node`. If it is down, no application can be reached from outside. What does deployaja.id need here before it sells this?
