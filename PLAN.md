@@ -105,6 +105,15 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 - For their own domain, customers point DNS at the server and prove ownership with a TXT record. The certificate is made after that.
 - A hostname has one owner. Kontiner refuses one that another tenant uses.
 
+## Limits in Dermaga
+
+Kontiner enforces the limits; Dermaga makes them easy to set and see.
+
+- An installation admin sets the quota of each tenant. For each application, Dermaga sets the limit of its Box and the sizes of its volumes.
+- Every template and one-click database comes with a volume size, which the user can change before installing.
+- Dermaga shows what is used and what is left before a deploy, and passes on Kontiner's message when an apply is refused.
+- It warns when a volume is 85% full. A full volume refuses writes, and a database can stop on that.
+
 ## Usage report
 
 Later, not in the first version. Dermaga shows the CPU, memory, and disk that each tenant uses, for example per month, and lets other tools read the numbers.
@@ -128,11 +137,12 @@ Later, not in the first version. Dermaga shows the CPU, memory, and disk that ea
    Each action of the Platform role is logged with its tenant.
 3. **Network.** `shareWith` across tenants is refused. Containers may reach the internet, but not the nodes, private networks, cloud metadata addresses, or port 25. Only an operator can make an exception, per tenant.
 4. **Quotas** on CPU, memory, disk, Boxes, and instances.
+   - The design is in [Kontiner's plan](https://github.com/savana-id/kontiner/pull/92): a limit per Box on CPU, memory, and storage, and a size for each volume. The limit of a tenant covers all its Boxes together.
    - A manifest that goes over is refused at apply, with what it needs and what is left. The largest number of replicas counts, also with autoscaling.
-   - A CPU limit is required for tenants, with a default.
+   - In a Box or tenant with a limit, a workload that sets none gets a default. Without a limit, everything runs as before.
    - The short overlap during a rollout does not count, but is limited.
    - Lowering a quota stops nothing that runs.
-   - Disk needs a volume size in the manifest and Btrfs quotas, which slow snapshots down. Measure that first.
+   - Btrfs quotas slow snapshots down. Measure that first.
 5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before selling to strangers.
 
 ### Other changes
@@ -146,12 +156,13 @@ Later, not in the first version. Dermaga shows the CPU, memory, and disk that ea
 
 ## Build order
 
-1. **Tenants in Kontiner:** names and migration, then roles, network limits, quotas, and disk quotas last.
-2. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
-3. **Dermaga:** GitHub App, build, and deploy of one application.
-4. **Databases and templates,** then Compose import.
-5. **Preview deployments** and customers' own domains.
-6. **Usage report** per tenant.
+1. **Limits per Box in Kontiner,** with volume sizes. They help without tenants too.
+2. **Tenants in Kontiner:** names and migration, then roles, network limits, and quotas per tenant.
+3. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
+4. **Dermaga:** GitHub App, build, and deploy of one application.
+5. **Databases and templates,** then Compose import.
+6. **Preview deployments** and customers' own domains.
+7. **Usage report** per tenant.
 
 ## Open questions
 
