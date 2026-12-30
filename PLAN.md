@@ -40,6 +40,24 @@ Tenant                      known to Kontiner
 - **Sign-in:** GitHub, or email and password. Two-step verification is available for email, because Dermaga is open to the internet.
 - **New people** join by invitation. An installation admin can turn on open registration.
 
+## Dermaga and Kontiner Portal
+
+Two separate products. They are not merged, and the portal keeps its name for now.
+
+| | Kontiner Portal | Dermaga |
+|---|---|---|
+| For | Operators of the cluster | Customers and developers |
+| Shows | Nodes, drains, infrastructure alerts, and every Box | Projects, environments, deploys, and logs of their own applications |
+| Network | Private network or VPN only | Open to the internet |
+
+**To do, not started:** make this clear in the portal's own description, in its README, its GitHub description, and Kontiner's `docs/portal.md`: the portal is a tool for cluster operators, not for customers.
+
+## Environment variables
+
+- Users enter variables in Dermaga and mark which ones are secret.
+- A secret value is stored as a Kontiner Secret, encrypted, and never shown again. It can only be replaced. Other values are stored as a Config, which can be read and edited.
+- The application gets both as variables, through `secretEnvFrom` and `configEnvFrom`. Changing one rolls out the application.
+
 ## From push to running
 
 1. The customer installs Dermaga's GitHub App and picks a repository.
