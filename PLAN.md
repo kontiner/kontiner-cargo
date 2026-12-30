@@ -99,7 +99,7 @@ The same as Kontiner Portal, so that moving between the two is easy. Components 
 | Frontend | SvelteKit with TypeScript, Bits UI, and Tailwind CSS |
 | Database | PostgreSQL, unlike the portal's SQLite, so that Dermaga can run more than one replica |
 
-As a system Box, every replica runs on `master-worker-node`. More replicas allow updates without downtime, but do not help when that node is down. Applications keep running then; only Dermaga stops.
+As a system Box, every replica runs on `master-worker-node`. More replicas allow updates without downtime, but do not help when that node is down. Traefik runs there too, so customers' applications keep running then but cannot be reached from outside.
 
 ## Registry
 
