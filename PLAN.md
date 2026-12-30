@@ -17,6 +17,7 @@ Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at 
 | Builds | GitHub Actions in the customer's repository; an own builder later | Customer code is built on GitHub's runners, not on our servers |
 | Images | A registry reachable from the internet; Harbor for now | Private images on ghcr.io would make each customer create a token by hand |
 | Who deploys a new image | Dermaga, through the Go SDK | Kontiner's API stays closed to the internet |
+| Billing | None; only a usage report per tenant | Dermaga is free to install, by sellers and companies alike |
 | Certificates | Kontiner gets them from Let's Encrypt | Helps users without Dermaga too |
 
 ## Model
@@ -96,6 +97,13 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 - For their own domain, customers point DNS at the server and prove ownership with a TXT record. The certificate is made after that.
 - A hostname has one owner. Kontiner refuses one that another tenant uses.
 
+## Usage report
+
+Later, not in the first version. Dermaga shows the CPU, memory, and disk that each tenant uses, for example per month, and lets other tools read the numbers.
+
+- **No billing.** Dermaga is free to install and knows no prices or invoices. A hosting seller can bill from these numbers in their own system; a company can see what each team uses and set quotas by it.
+- **Own history.** Dermaga adds up the usage per hour and keeps it itself. Prometheus in Kontiner keeps only 15 days and can have gaps.
+
 ## Kontiner changes needed first
 
 ### Tenants
@@ -135,6 +143,7 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 3. **Dermaga:** GitHub App, build, and deploy of one application.
 4. **Databases and templates,** then Compose import.
 5. **Preview deployments** and customers' own domains.
+6. **Usage report** per tenant.
 
 ## Open questions
 
