@@ -244,4 +244,4 @@ The first version is done when a website can connect a repository and show the r
 3. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
 4. **Dermaga's certificate.** How it is stored and renewed.
 5. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
-6. **One node carries the entrance.** Dermaga and Traefik run on `master-worker-node`. If it is down, no application can be reached from outside. What does deployaja.id need here before it sells this?
+6. **One node carries the entrance.** Dermaga and Traefik run on `master-worker-node`. If it is down, no application can be reached from outside. Kontiner's plan now has a design with several Traefiks and one address that moves between them. Dermaga itself still runs on one node. Decide whether deployaja.id needs this before it sells deploys.
