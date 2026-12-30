@@ -32,6 +32,14 @@ Tenant                      known to Kontiner
 - Boxes reach each other only through a Service that is shared with `shareWith`, and only within one environment. Dermaga chooses what is shared; Kontiner's firewall enforces it.
 - `shareWith` is stored in the revision of the Box that offers the Service. Rolling that Box back can bring back an old list, so Dermaga checks the list again after a rollback.
 
+## Users and sign-in
+
+- One account can belong to several tenants.
+- **Roles in a tenant:** an owner manages members and deletes projects, a developer deploys and rolls back, and a viewer sees only status and logs.
+- **Installation admin:** a separate role that creates tenants and sets quotas.
+- **Sign-in:** GitHub, or email and password. Two-step verification is available for email, because Dermaga is open to the internet.
+- **New people** join by invitation. An installation admin can turn on open registration.
+
 ## From push to running
 
 1. The customer installs Dermaga's GitHub App and picks a repository.
