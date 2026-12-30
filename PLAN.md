@@ -65,8 +65,9 @@ Two separate products. They are not merged, and the portal keeps its name for no
 3. Each push builds the image in GitHub Actions, with the repository's Dockerfile, or with Railpack if it has none.
 4. The workflow pushes the image to the registry, tagged with the commit.
 5. Dermaga sets the image, by digest, on the Workload.
-6. Kontiner rolls it out, checks readiness, and restores the last revision if it fails.
-7. Dermaga shows the build's status from GitHub and the result of the rollout.
+6. Kontiner starts the new instance, and stops the old one when the new one is ready. Dermaga always sets a readiness check, because without one an application counts as ready once its process runs. An application with a volume has a short pause.
+7. If the rollout fails, Kontiner restores the last revision.
+8. Dermaga shows the build's status from GitHub and the result of the rollout.
 
 ### GitHub App
 
@@ -196,13 +197,14 @@ Later, not in the first version. Dermaga shows the CPU, memory, and disk that ea
 
 ## Build order
 
-1. **Limits per Box in Kontiner,** with volume sizes. They help without tenants too.
-2. **Tenants in Kontiner:** names and migration, then roles, network limits, and quotas per tenant.
-3. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
-4. **Dermaga:** GitHub App, build, and deploy of one application.
-5. **Databases and templates,** then Compose import.
-6. **Preview deployments** and customers' own domains.
-7. **Usage report** per tenant.
+1. **Updates without failed requests in Kontiner.** Today a deploy behind Traefik can give errors for about 5 seconds with one replica, by reading the code.
+2. **Limits per Box in Kontiner,** with volume sizes. They help without tenants too.
+3. **Tenants in Kontiner:** names and migration, then roles, network limits, and quotas per tenant.
+4. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
+5. **Dermaga:** GitHub App, build, and deploy of one application.
+6. **Databases and templates,** then Compose import.
+7. **Preview deployments** and customers' own domains.
+8. **Usage report** per tenant.
 
 ## Open questions
 
