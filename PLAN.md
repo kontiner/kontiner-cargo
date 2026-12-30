@@ -110,6 +110,7 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 Kontiner enforces the limits; Dermaga makes them easy to set and see.
 
 - An installation admin sets the quota of each tenant. For each application, Dermaga sets the limit of its Box and the sizes of its volumes.
+- The limit of a Box is not in its manifest. Dermaga sets it with the Platform role, and only for a tenant's owner or an installation admin, within the tenant's quota. A developer cannot raise it.
 - Every template and one-click database comes with a volume size, which the user can change before installing.
 - Dermaga shows what is used and what is left before a deploy, and passes on Kontiner's message when an apply is refused.
 - It warns when a volume is 85% full. A full volume refuses writes, and a database can stop on that.
