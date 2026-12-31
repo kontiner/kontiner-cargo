@@ -1,4 +1,4 @@
-.PHONY: check fmt vet test build contract
+.PHONY: check fmt vet test build contract vuln
 
 check: fmt vet test build
 
@@ -13,6 +13,10 @@ test:
 
 build:
 	go build -o bin/kontiner-cargo ./cmd/kontiner-cargo
+
+# Looks for known vulnerabilities in Go and in what this uses. Needs the internet.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 # Compares the Kontiner of the tests with the real one, and deploys to that. Run it after an
 # upgrade of github.com/savana-id/kontiner.

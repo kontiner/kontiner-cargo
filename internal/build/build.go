@@ -174,11 +174,7 @@ type Pushed struct {
 }
 
 // Variables returns the variables for a build that starts.
-func Variables(ctx context.Context, db *pgxpool.Pool, app *github.App, images *registry.Registry, token string) ([]application.BuildVariable, error) {
-	b, err := app.Verify(ctx, token, images.Audience())
-	if err != nil {
-		return nil, err
-	}
+func Variables(ctx context.Context, db *pgxpool.Pool, app *github.App, b github.Build) ([]application.BuildVariable, error) {
 	_, tenant, err := app.Owner(ctx, db, b)
 	if err != nil {
 		return nil, err
@@ -198,13 +194,9 @@ const (
 
 // Finish deploys the image that a build pushed, unless automatic deploys are
 // off, or the branch has a newer commit: then an old run that is started again,
-// or that ends late, would replace a newer release. The token of GitHub Actions says which build it is. To send it again
+// or that ends late, would replace a newer release. To send it again
 // deploys nothing new.
-func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *registry.Registry, token, digest string) (Pushed, error) {
-	b, err := app.Verify(ctx, token, images.Audience())
-	if err != nil {
-		return Pushed{}, err
-	}
+func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *registry.Registry, b github.Build, digest string) (Pushed, error) {
 	run, err := strconv.ParseInt(b.Run, 10, 64)
 	if err != nil || run <= 0 || b.Attempt <= 0 {
 		return Pushed{}, github.ErrInvalidToken

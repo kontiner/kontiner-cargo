@@ -28,12 +28,8 @@ type Login struct {
 	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
-// Login exchanges a token of GitHub Actions, once.
-func (r *Registry) Login(ctx context.Context, token string) (Login, error) {
-	b, err := r.app.Verify(ctx, token, r.s.Audience)
-	if err != nil {
-		return Login{}, err
-	}
+// Login lets a build push. Each token of GitHub Actions gets one.
+func (r *Registry) Login(ctx context.Context, b github.Build) (Login, error) {
 	installation, tenant, err := r.app.Owner(ctx, r.db, b)
 	if err != nil {
 		return Login{}, err
@@ -82,11 +78,7 @@ func (r *Registry) Login(ctx context.Context, token string) (Login, error) {
 
 // Logout ends a login of the same run of the same repository. It is no error
 // if there is none.
-func (r *Registry) Logout(ctx context.Context, token, username string) error {
-	b, err := r.app.Verify(ctx, token, r.s.Audience)
-	if err != nil {
-		return err
-	}
+func (r *Registry) Logout(ctx context.Context, b github.Build, username string) error {
 	rows, err := r.db.Query(ctx, "SELECT token, robot FROM registry_logins WHERE repository = $1 AND run = $2 AND username = $3 AND robot IS NOT NULL",
 		b.RepositoryID, b.Run, username)
 	if err != nil {

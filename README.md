@@ -112,6 +112,14 @@ Every change is stored with the key that made it, in the same transaction. A web
 
 A request that starts long work returns at once with an operation, to follow at `/v1/tenants/{tenant}/operations/{operation}`. The work goes on after a restart, also in another replica. Send an `Idempotency-Key` to make a request safe to repeat.
 
+### Limits
+
+Each tenant may send 20 requests a second, with a burst of 200. 40 may run at once, with its log streams. Three changes run at once, and others wait up to 10 seconds. One request at a time reads older logs. Above that the answer is `429` with `Retry-After`. Requests of a platform key count for the tenant in their path. The builds of one GitHub account have the same limits. All of this is for each replica.
+
+Requests without a valid key are not limited here. The entrance must do that, and the one of Kontiner cannot yet.
+
+Kontiner Cargo opens up to 20 connections to PostgreSQL. Change that with `pool_max_conns` in the address of the database.
+
 ### Webhooks
 
 The website is told when a deploy succeeded or failed, and when the volume of a database is 85% full. Requests are signed as [Standard Webhooks](https://www.standardwebhooks.com) describes, and repeated for 3 days until the website answers `2xx`. The tag Webhooks in `openapi.yaml` has the details. Events from while no address is set are not sent later.
@@ -151,6 +159,7 @@ This needs the GitHub App. In Harbor:
 - **Set the default storage quota of a project.** Every new tenant gets that one, until a platform key sends `{"limitMiB": 10240}` with `PUT /v1/tenants/{tenant}/quota/images`. `GET /v1/tenants/{tenant}/quota` shows it with what is used. Builds may not push to a project without a quota, and the log says so.
 - **Check how long its tokens live**, with "Token Expiration" in the system settings, 30 minutes by default. What a build or worker got from Harbor still works for that long after its account is deleted.
 
+- **Leave "Allow Self-Registration" off,** and make no accounts for customers. The registry is open to the internet, and a build or application gets an account from Kontiner Cargo.
 - **Turn on garbage collection**, for example every night. Without it, deleted images still use the disk. Leave "delete untagged artifacts" off: a build that is run again takes the tag from an image that can still be needed.
 
 Old images are deleted every hour. For each application, these stay: the last five that worked, the one in use, those of the last deployment and of the ones that wait, and those of its last five builds. Everything that was pushed in the last 24 hours stays too. This holds for the whole project of a tenant, also for images that a customer pushed under another name. When a tenant is deleted, its project is deleted, unless it was in Harbor before Kontiner Cargo used it. That needs `?deleteImages=true`, and `/v1/deleted-tenants/NAME` says when Harbor has done it.

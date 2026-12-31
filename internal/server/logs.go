@@ -93,8 +93,29 @@ func (s *Server) logHistory(w http.ResponseWriter, r *http.Request, _ auth.Key) 
 	if s.history == nil {
 		return errNoHistory
 	}
-	page, err := s.history.Get(r.Context(), r.PathValue("tenant"), box, start, end, int(limit))
-	return answer(w, page, err)
+	u := usageOf(r)
+	if err := u.history.take(r.Context(), s.patience); err != nil {
+		return err
+	}
+	defer u.history.give() // when the answer is sent, because it can be large
+	page, err := s.readHistory(r, box, start, end, int(limit))
+	if err != nil {
+		return err
+	}
+	c := http.NewResponseController(w)
+	_ = c.SetWriteDeadline(time.Now().Add(time.Minute))
+	writeJSON(w, http.StatusOK, page)
+	_ = c.Flush()
+	_ = c.SetWriteDeadline(time.Time{})
+	return nil
+}
+
+func (s *Server) readHistory(r *http.Request, box string, start, end time.Time, limit int) (logs.Page, error) {
+	if err := s.reading.take(r.Context(), s.patience); err != nil {
+		return logs.Page{}, err
+	}
+	defer s.reading.give() // not later: a client that reads slowly must not stop others
+	return s.history.Get(r.Context(), r.PathValue("tenant"), box, start, end, limit)
 }
 
 // notice tells the reader of a stream about lines that are not in it.

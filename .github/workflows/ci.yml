@@ -19,3 +19,13 @@ jobs:
           cache: false
       - run: make check
       - run: make contract
+  # Apart, because a new vulnerability can fail it without a change here.
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make vuln

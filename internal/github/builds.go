@@ -44,27 +44,58 @@ type Build struct {
 
 // keys are the public keys of GitHub Actions. They change now and then.
 type keys struct {
-	mu   sync.Mutex
-	list map[string]*rsa.PublicKey
-	next time.Time // not asked for again before this
+	asking sync.Mutex // one asks at a time. Who has a known key does not wait for it
+
+	mu     sync.Mutex
+	list   map[string]*rsa.PublicKey
+	next   time.Time // not asked for again before this
+	failed error     // when they were asked for last
 }
 
-// get returns a key. An unknown one is asked for at most once in 30 seconds,
-// because anybody can send a token that names one.
-func (a *App) actionsKey(ctx context.Context, id string) (*rsa.PublicKey, error) {
-	a.keys.mu.Lock()
-	defer a.keys.mu.Unlock()
-	if k := a.keys.list[id]; k != nil {
-		return k, nil
-	}
-	if time.Now().Before(a.keys.next) {
+// find returns a key, or an error if it is unknown and it is too soon to ask,
+// or neither.
+func (k *keys) find(id string) (*rsa.PublicKey, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	switch key := k.list[id]; {
+	case key != nil:
+		return key, nil
+	case !time.Now().Before(k.next):
+		return nil, nil
+	case k.failed != nil:
+		return nil, k.failed
+	default:
 		return nil, fmt.Errorf("%w: unknown key", ErrInvalidToken)
+	}
+}
+
+func (k *keys) set(list map[string]*rsa.PublicKey, err error, pause time.Duration) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err == nil {
+		k.list = list
+	}
+	k.failed, k.next = err, time.Now().Add(pause)
+}
+
+// actionsKey returns a key. An unknown one is asked for at most once in 30
+// seconds, or 5 after a failure, because anybody can send a token that names one.
+func (a *App) actionsKey(ctx context.Context, id string) (*rsa.PublicKey, error) {
+	if k, err := a.keys.find(id); k != nil || err != nil {
+		return k, err
+	}
+	a.keys.asking.Lock()
+	defer a.keys.asking.Unlock()
+	if k, err := a.keys.find(id); k != nil || err != nil {
+		return k, err // another request asked meanwhile
 	}
 	var out struct {
 		Keys []struct{ Kty, Kid, N, E string }
 	}
-	if err := a.call(ctx, http.MethodGet, a.Actions+"/.well-known/jwks", "", nil, &out); err != nil {
-		return nil, err // the next request asks again
+	// Also if the client goes away, or it could cause this again and again.
+	if err := a.call(context.WithoutCancel(ctx), http.MethodGet, a.Actions+"/.well-known/jwks", "", nil, &out); err != nil {
+		a.keys.set(nil, err, 5*time.Second)
+		return nil, err
 	}
 	list := map[string]*rsa.PublicKey{}
 	for _, k := range out.Keys {
@@ -74,7 +105,7 @@ func (a *App) actionsKey(ctx context.Context, id string) (*rsa.PublicKey, error)
 			list[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
 		}
 	}
-	a.keys.list, a.keys.next = list, time.Now().Add(30*time.Second)
+	a.keys.set(list, nil, 30*time.Second)
 	if k := list[id]; k != nil {
 		return k, nil
 	}
@@ -163,6 +194,15 @@ func (a *App) Verify(ctx context.Context, token, forAudience string) (Build, err
 // Owner says to which installation and tenant the repository of a build
 // belongs, or ErrNotLinked.
 func (a *App) Owner(ctx context.Context, db database.DB, b Build) (installation int64, tenant string, err error) {
+	// Anybody on GitHub can get a valid token. GitHub answers this App only so
+	// often in an hour, so strangers must not cause requests to it.
+	var known bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM sources WHERE repository_id = $1)", b.RepositoryID).Scan(&known); err != nil {
+		return 0, "", err
+	}
+	if !known {
+		return 0, "", ErrNotLinked
+	}
 	jwt, err := a.jwt()
 	if err != nil {
 		return 0, "", err

@@ -2,10 +2,12 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,18 +31,42 @@ type handler func(w http.ResponseWriter, r *http.Request, key auth.Key) error
 
 // handle adds a route that reads. It needs a key whose role allows the action. All
 // routes under /v1 are added with it or with change. In a path with {tenant}, the tenant
-// exists and the key may act for it when h is called.
+// exists and the key may act for it when h is called, and the request counts for its limits.
 func (s *Server) handle(pattern string, action auth.Action, h handler) {
 	s.routes[pattern] = action
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		key, err := s.authorize(r, action)
 		if err == nil {
-			err = h(w, r, key)
+			err = s.limited(r.PathValue("tenant"), r, func(r *http.Request) error { return h(w, r, key) })
 		}
 		if err != nil {
 			s.fail(w, err)
 		}
 	})
+}
+
+// limited calls h, unless the tenant does too much. Without a name there is
+// no limit.
+func (s *Server) limited(name string, r *http.Request, h func(r *http.Request) error) error {
+	if name == "" {
+		return h(r)
+	}
+	u, leave, err := s.limits.enter(name)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	return h(r.WithContext(context.WithValue(r.Context(), usageKey{}, u)))
+}
+
+// changing waits until the tenant may make a change. The caller must call
+// done at its end.
+func (s *Server) changing(r *http.Request) (done func(), err error) {
+	u := usageOf(r)
+	if u == nil {
+		return func() {}, nil
+	}
+	return u.changes.give, u.changes.take(r.Context(), s.patience)
 }
 
 // userHeader names the user of the website for whom a request is made.
@@ -67,8 +93,16 @@ func (s *Server) change(pattern string, action auth.Action, event string, h chan
 		if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
 			return input.Error(userHeader + " must have at most 200 characters, in UTF-8")
 		}
+		if err := readBody(w, r, maxBody, s.bodyTime); err != nil {
+			return err
+		}
+		done, err := s.changing(r)
+		if err != nil {
+			return err
+		}
+		defer done()
 		var out stored
-		err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 			out, err = once(r.Context(), tx, key, r, func() (result, error) {
 				res, err := h(r, key, tx)
 				if err != nil {
@@ -147,6 +181,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	var invalid input.Error
 	var done alreadyDone
 	var over application.OverQuota
+	var many errTooMany
 	switch {
 	case errors.Is(err, auth.ErrInvalidKey):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -176,6 +211,9 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeCannotRollBack, "It is not possible to roll back to this deployment. The list of rollbacks has the ones that are.")
 	case errors.Is(err, errTooManyStreams):
 		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "This tenant has too many open log streams. Close one first.")
+	case errors.As(err, &many):
+		w.Header().Set("Retry-After", strconv.Itoa(many.seconds()))
+		writeError(w, http.StatusTooManyRequests, CodeTooManyRequests, "There are too many requests for this tenant. Wait a moment, and send this again.")
 	case errors.Is(err, errNoHistory):
 		writeError(w, http.StatusNotImplemented, CodeNoLogHistory, "This cluster keeps no older logs. Only recent ones can be read.")
 	case errors.Is(err, logs.ErrHistory):

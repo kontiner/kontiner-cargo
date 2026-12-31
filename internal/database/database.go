@@ -13,6 +13,7 @@ import (
 	"path"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,6 +35,9 @@ type DB interface {
 // number means nothing, but every version must use the same one.
 const lockID = 7_265_518_203
 
+// maxConns is well below the 100 that PostgreSQL allows, for several replicas.
+const maxConns = 20
+
 // Open connects to the database and applies the migrations that it lacks.
 func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -42,6 +46,10 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 	}
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = 10 * time.Second
+	}
+	// The default is as few as 4. A change holds one while it waits for GitHub.
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = maxConns
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
