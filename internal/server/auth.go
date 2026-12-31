@@ -18,6 +18,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
+	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
@@ -175,9 +176,14 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotImplemented, CodeNoGitHub, "This installation of Kontiner Cargo has no GitHub App.")
 	case errors.Is(err, github.ErrUnavailable):
 		s.log.Error("GitHub did not answer as expected", "requestId", w.Header().Get(requestIDHeader), "error", err)
-		writeError(w, http.StatusServiceUnavailable, CodeGitHubUnavailable, "GitHub cannot be reached now. Send the customer there again later.")
+		writeError(w, http.StatusServiceUnavailable, CodeGitHubUnavailable, "GitHub cannot be reached now. Try again later.")
 	case errors.Is(err, github.ErrLinkedElsewhere):
 		writeError(w, http.StatusConflict, CodeLinkedElsewhere, "This installation of the GitHub App belongs to another tenant. Unlink it there first.")
+	case errors.Is(err, errNoRegistry):
+		writeError(w, http.StatusNotImplemented, CodeNoRegistry, "This installation of Kontiner Cargo has no registry.")
+	case errors.Is(err, registry.ErrUnavailable):
+		s.log.Error("Harbor did not answer as expected", "requestId", w.Header().Get(requestIDHeader), "error", err)
+		writeError(w, http.StatusServiceUnavailable, CodeRegistryUnavailable, "The registry cannot be reached now. Try again later, with a new token.")
 	case github.Several(err):
 		writeError(w, http.StatusConflict, CodeSeveralInstallations, err.Error())
 	case unavailable(err):

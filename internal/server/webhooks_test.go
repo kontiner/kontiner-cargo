@@ -59,7 +59,6 @@ func (a *api) eventually(what string, ok func() bool) {
 }
 
 func TestEvents(t *testing.T) {
-	t.Parallel()
 	a := newAppAPI(t)
 	log := slog.New(slog.DiscardHandler)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -31,6 +31,7 @@ type api struct {
 }
 
 func newAPI(t *testing.T) *api {
+	t.Parallel() // each has its own database
 	ctx := context.Background()
 	db, err := database.Open(ctx, dbtest.URL(t), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -44,7 +45,7 @@ func newAPI(t *testing.T) *api {
 	}
 	keys := auth.NewKeys(db)
 	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, cluster: kontinertest.New()}
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster, nil, nil)
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster, nil, nil, nil)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

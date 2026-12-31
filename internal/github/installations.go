@@ -88,15 +88,26 @@ func List(ctx context.Context, db database.DB, tenant string) ([]Installation, e
 	return store.Many[Installation](ctx, db, "SELECT "+columns+" FROM github_installations WHERE tenant = $1 ORDER BY linked_at, id", tenant)
 }
 
-// Unlink takes an installation from a tenant. It stays on GitHub.
-func Unlink(ctx context.Context, db database.DB, tenant string, id int64) error {
-	return store.Deleted(db.Exec(ctx, "DELETE FROM github_installations WHERE tenant = $1 AND id = $2", tenant, id))
+// Unlink takes an installation from a tenant. It stays on GitHub. Builds that
+// run lose their permission to push.
+func Unlink(ctx context.Context, tx pgx.Tx, tenant string, id int64) error {
+	if err := store.Deleted(tx.Exec(ctx, "DELETE FROM github_installations WHERE tenant = $1 AND id = $2", tenant, id)); err != nil {
+		return err
+	}
+	return endLogins(ctx, tx, id)
+}
+
+// endLogins must come after the change of the installation, which waits for
+// logins that begin.
+func endLogins(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := tx.Exec(ctx, "UPDATE registry_logins SET expires_at = now() WHERE installation = $1 AND expires_at > now()", id)
+	return err
 }
 
 // Receive handles a webhook whose signature was checked. The same one can come
 // again, and an old one after a new one. Events that are not needed are
 // ignored.
-func Receive(ctx context.Context, db database.DB, event string, body []byte) error {
+func Receive(ctx context.Context, tx pgx.Tx, event string, body []byte) error {
 	if event != "installation" {
 		return nil
 	}
@@ -109,10 +120,15 @@ func Receive(ctx context.Context, db database.DB, event string, body []byte) err
 	}
 	i := in.Installation
 	if in.Action == "deleted" { // GitHub does not use the ID again
-		_, err := db.Exec(ctx, "DELETE FROM github_installations WHERE id = $1", i.ID)
-		return err
+		if _, err := tx.Exec(ctx, "DELETE FROM github_installations WHERE id = $1", i.ID); err != nil {
+			return err
+		}
+		return endLogins(ctx, tx, i.ID)
 	}
-	_, err := db.Exec(ctx, "UPDATE github_installations SET suspended = $2, changed_at = $3 WHERE id = $1 AND changed_at <= $3",
+	tag, err := tx.Exec(ctx, "UPDATE github_installations SET suspended = $2, changed_at = $3 WHERE id = $1 AND changed_at <= $3",
 		i.ID, i.SuspendedAt != nil, i.UpdatedAt)
+	if err == nil && tag.RowsAffected() > 0 && i.SuspendedAt != nil {
+		err = endLogins(ctx, tx, i.ID)
+	}
 	return err
 }

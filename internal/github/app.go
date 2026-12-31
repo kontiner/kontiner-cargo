@@ -44,12 +44,14 @@ type Settings struct {
 
 // App talks to GitHub as the App.
 type App struct {
-	// API and Web are the addresses of GitHub. Tests change them.
-	API, Web string
+	// API, Web, and Actions are the addresses of GitHub. The last one also signs
+	// the tokens of builds. Tests change them.
+	API, Web, Actions string
 
 	s      Settings
 	key    *rsa.PrivateKey
 	client *http.Client
+	keys   keys
 }
 
 var nameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -67,7 +69,7 @@ func New(s Settings) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("private key of the GitHub App: %w", err)
 	}
-	return &App{API: "https://api.github.com", Web: "https://github.com", s: s, key: key, client: &http.Client{Timeout: 10 * time.Second}}, nil
+	return &App{API: "https://api.github.com", Web: "https://github.com", Actions: "https://token.actions.githubusercontent.com", s: s, key: key, client: &http.Client{Timeout: 10 * time.Second}}, nil
 }
 
 func parseKey(b []byte) (*rsa.PrivateKey, error) {
@@ -119,6 +121,24 @@ func (a *App) jwt() (string, error) {
 	return text + "." + base64.RawURLEncoding.EncodeToString(signature), err
 }
 
+// statusError is an answer that is not 2xx.
+type statusError struct {
+	status int
+	text   string
+}
+
+func (e *statusError) Error() string { return e.text }
+func (e *statusError) Unwrap() error { return ErrUnavailable }
+
+// status returns the status of the answer, or 0 if err is something else.
+func status(err error) int {
+	var e *statusError
+	if errors.As(err, &e) {
+		return e.status
+	}
+	return 0
+}
+
 // call sends a request and reads the answer into out. An error is always
 // ErrUnavailable, and does not hold the token.
 func (a *App) call(ctx context.Context, method, address, token string, in, out any) error {
@@ -155,7 +175,7 @@ func (a *App) call(ctx context.Context, method, address, token string, in, out a
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		var e struct{ Message string }
 		_ = json.Unmarshal(b, &e)
-		return fmt.Errorf("%w: %s %s: %d %.200s", ErrUnavailable, method, r.URL.Path, res.StatusCode, e.Message)
+		return &statusError{res.StatusCode, fmt.Sprintf("%v: %s %s: %d %.200s", ErrUnavailable, method, r.URL.Path, res.StatusCode, e.Message)}
 	}
 	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, r.URL.Path, err)
@@ -182,16 +202,20 @@ func (a *App) userToken(ctx context.Context, code string) (string, error) {
 	return out.Token, nil
 }
 
-// installationToken makes a token for the repositories of an installation. It
-// can do no more than the permissions say, such as {"metadata": "read"}.
-func (a *App) installationToken(ctx context.Context, id int64, permissions map[string]string) (string, error) {
+// installationToken makes a token for these repositories of an installation,
+// or for all without one. It can do no more than the permissions say, such as
+// {"metadata": "read"}.
+func (a *App) installationToken(ctx context.Context, id int64, permissions map[string]string, repositories ...int64) (string, error) {
 	jwt, err := a.jwt()
 	if err != nil {
 		return "", err
 	}
+	in := map[string]any{"permissions": permissions}
+	if len(repositories) > 0 {
+		in["repository_ids"] = repositories
+	}
 	var out struct{ Token string }
-	err = a.call(ctx, http.MethodPost, a.API+"/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", jwt,
-		map[string]any{"permissions": permissions}, &out)
+	err = a.call(ctx, http.MethodPost, a.API+"/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", jwt, in, &out)
 	if err == nil && out.Token == "" {
 		err = fmt.Errorf("%w: no token for an installation", ErrUnavailable)
 	}

@@ -167,7 +167,7 @@ func TestApplicationStatus(t *testing.T) {
 
 func TestWithoutACluster(t *testing.T) {
 	a := newAppAPI(t)
-	a.s = New(a.s.log, a.db, nil, nil, nil)
+	a.s = New(a.s.log, a.db, nil, nil, nil, nil)
 	a.want(200, "viewer", "GET", appsPath+"/web", "")
 	for _, c := range [][3]string{{"GET", appsPath + "/web/status", ""}, {"DELETE", appsPath + "/web", ""}, {"POST", deploymentsPath, `{"image":"` + image + `"}`}} {
 		wantError(t, a.call("owner", c[0], c[1], c[2]), http.StatusServiceUnavailable, CodeKontinerUnavailable)

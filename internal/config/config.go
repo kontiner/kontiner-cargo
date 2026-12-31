@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/savana-id/kontiner-cargo/internal/github"
+	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
 
@@ -30,6 +31,9 @@ type Config struct {
 	WebhookURL, WebhookSecret string
 	// GitHub is the GitHub App. All of it or nothing is set.
 	GitHub github.Settings
+	// Registry is the Harbor. All of it or nothing is set, and it needs the
+	// GitHub App.
+	Registry registry.Settings
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -100,6 +104,32 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if n := len(c.GitHub.WebhookSecret); n > 0 && n < 20 {
 			bad("KONTINER_CARGO_GITHUB_WEBHOOK_SECRET", errors.New("must have at least 20 characters"))
+		}
+	}
+	harbor := []struct {
+		name  string
+		value *string
+	}{
+		{"KONTINER_CARGO_URL", &c.Registry.Audience},
+		{"KONTINER_CARGO_HARBOR_URL", &c.Registry.URL},
+		{"KONTINER_CARGO_HARBOR_USER", &c.Registry.User},
+		{"KONTINER_CARGO_HARBOR_PASSWORD", &c.Registry.Password},
+	}
+	for _, x := range harbor {
+		*x.value = getenv(x.name)
+	}
+	if c.Registry != (registry.Settings{}) {
+		for i, x := range harbor {
+			if *x.value == "" {
+				bad(x.name, errors.New("must be set with the other settings of Harbor"))
+			} else if i < 2 {
+				if err := registry.CheckURL(*x.value); err != nil {
+					bad(x.name, err)
+				}
+			}
+		}
+		if c.GitHub == (github.Settings{}) {
+			bad("KONTINER_CARGO_GITHUB_APP", errors.New("must be set with KONTINER_CARGO_HARBOR_URL"))
 		}
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {

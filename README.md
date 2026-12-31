@@ -24,6 +24,7 @@ bin/kontiner-cargo       # serves on port 8080
 | `KONTINER_CARGO_WEBHOOK_URL` | none | The address of the website that is told about events, such as `https://example.com/webhooks`. Only HTTPS, and not in a private network |
 | `KONTINER_CARGO_WEBHOOK_SECRET` | none | Signs the events. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
 | `KONTINER_CARGO_GITHUB_…` | none | The [GitHub App](#github-app) |
+| `KONTINER_CARGO_URL`, `KONTINER_CARGO_HARBOR_…` | none | The [registry](#registry) |
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 
@@ -71,3 +72,18 @@ Register one GitHub App for your installation of Kontiner Cargo. Customers see i
 | `KONTINER_CARGO_GITHUB_WEBHOOK_SECRET` | |
 
 The tag GitHub in `openapi.yaml` says how a website links a customer. This was not tried with the real GitHub yet, only with a copy of what its documentation says.
+
+### Registry
+
+Builds push to a [Harbor](https://goharbor.io), where each tenant gets a project. A build asks GitHub Actions for a token, sends it to `/github/registry-login`, and gets an account that can push only to its tenant's project. It works for an hour at most, and `/github/registry-logout` ends it earlier. An application can use images of this registry only from its own tenant's project, and any image from other registries.
+
+| Setting | |
+|---|---|
+| `KONTINER_CARGO_URL` | The address of Kontiner Cargo on the internet, such as `https://cargo.example.com`. Tokens of builds are made for it |
+| `KONTINER_CARGO_HARBOR_URL` | Such as `https://registry.example.com` |
+| `KONTINER_CARGO_HARBOR_USER` | A system robot that may create projects, and in all projects create and delete robots, and push and pull repositories |
+| `KONTINER_CARGO_HARBOR_PASSWORD` | |
+
+This needs the GitHub App. In Harbor, set the default storage quota of a project: every tenant gets that one. On every worker, sign in with another robot that can only pull: `kt worker registry-login registry.example.com --username NAME --password-stdin`.
+
+This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0.

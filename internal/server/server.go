@@ -18,6 +18,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
+	"github.com/savana-id/kontiner-cargo/internal/registry"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -29,6 +30,7 @@ type Server struct {
 	db       *pgxpool.Pool
 	cluster  kontiner.Cluster
 	github   *github.App
+	registry *registry.Registry
 	keys     *auth.Keys
 	routes   map[string]auth.Action // the patterns that need a key
 	stopping atomic.Bool
@@ -41,9 +43,10 @@ type Server struct {
 
 // New returns a server with all routes. It takes requests while the
 // database answers. Without a cluster it is nil, and nothing can be deployed.
-// Without a Loki, history is nil, and without a GitHub App, app is.
-func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *logs.History, app *github.App) *Server {
-	s := &Server{log: log, db: db, cluster: cluster, github: app, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{},
+// Without a Loki, history is nil, and without a GitHub App or a registry,
+// app or images is.
+func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *logs.History, app *github.App, images *registry.Registry) *Server {
+	s := &Server{log: log, db: db, cluster: cluster, github: app, registry: images, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{},
 		stop: make(chan struct{}), history: history, logPoll: 2 * time.Second}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -68,6 +71,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *
 	s.logRoutes()
 	s.databaseRoutes()
 	s.githubRoutes()
+	s.registryRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
 	s.operationRoutes()

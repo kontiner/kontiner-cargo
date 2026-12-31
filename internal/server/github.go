@@ -89,7 +89,9 @@ func (s *Server) receiveGitHub(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "The signature is missing or wrong.")
 		return
 	}
-	if err := github.Receive(r.Context(), s.db, r.Header.Get("X-GitHub-Event"), body); err != nil {
+	if err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		return github.Receive(r.Context(), tx, r.Header.Get("X-GitHub-Event"), body)
+	}); err != nil {
 		s.fail(w, err)
 		return
 	}

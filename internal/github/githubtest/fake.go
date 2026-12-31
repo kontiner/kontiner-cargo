@@ -51,6 +51,8 @@ type Fake struct {
 	codes         map[string]string // the user of each code
 	installations map[int64]Installation
 	down          bool
+	picked        map[string]repository // by name
+	keysAsked     int
 }
 
 // The key takes a while to make, so all tests share it.
@@ -78,7 +80,7 @@ func New(t *testing.T) *Fake {
 	if err := os.WriteFile(file, pemKey, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}}
+	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}}
 	if f.App, err = github.New(github.Settings{Name: "cargo-test", ClientID: clientID, ClientSecret: clientSecret, PrivateKeyFile: file, WebhookSecret: webhookSecret}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +91,10 @@ func New(t *testing.T) *Fake {
 	}))
 	mux.HandleFunc("GET /user/installations", f.as(f.userInstallations))
 	mux.HandleFunc("GET /user/installations/{id}/repositories", f.as(f.userRepos))
-	mux.HandleFunc("POST /app/installations/{id}/access_tokens", f.installationToken)
+	mux.HandleFunc("POST /app/installations/{id}/access_tokens", f.asApp(f.installationToken))
 	mux.HandleFunc("GET /installation/repositories", f.repos)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", f.asApp(f.repoInstallation))
+	mux.HandleFunc("GET /actions/.well-known/jwks", f.jwks)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -102,6 +106,7 @@ func New(t *testing.T) *Fake {
 	}))
 	t.Cleanup(server.Close)
 	f.App.API, f.App.Web = server.URL, server.URL+"/web"
+	f.App.Actions = server.URL + "/actions"
 	return f
 }
 
@@ -226,7 +231,18 @@ func (f *Fake) userRepos(user string, r *http.Request) (any, bool) {
 	return map[string]any{"total_count": len(list), "repositories": page(r, list)}, true
 }
 
-func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
+// asApp checks that the App signed the request.
+func (f *Fake) asApp(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !f.signed(r) {
+			reply(w, 401, map[string]string{"message": "A JSON web token could not be decoded"})
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (f *Fake) signed(r *http.Request) bool {
 	parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ".")
 	var claims struct {
 		Iss      string
@@ -242,14 +258,24 @@ func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 		valid = rsa.VerifyPKCS1v15(&f.key.PublicKey, crypto.SHA256, sum[:], signature) == nil &&
 			claims.Iss == clientID && claims.Iat <= now && claims.Exp > now && claims.Exp <= now+600
 	}
-	if !valid {
-		reply(w, 401, map[string]string{"message": "A JSON web token could not be decoded"})
-		return
+	return valid
+}
+
+func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Repositories []int64 `json:"repository_ids"`
 	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if _, ok := f.installations[id]; !ok {
 		reply(w, 404, map[string]string{"message": "Not Found"})
 		return
+	}
+	for _, repo := range in.Repositories {
+		if !f.has(id, repo) {
+			reply(w, 422, map[string]string{"message": "There is at least one repository that does not exist or is not accessible"})
+			return
+		}
 	}
 	reply(w, 201, map[string]string{"token": fmt.Sprintf("ghs_%d", id)})
 }
