@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/url"
 	"time"
+
+	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
 
 // Config holds the settings of the program.
@@ -22,6 +24,9 @@ type Config struct {
 	KontinerURL, KontinerCerts string
 	// LokiURL is the address of the Loki of the cluster, if it has one.
 	LokiURL string
+	// WebhookURL is the address of the website that is told about events, and
+	// WebhookSecret signs them. Both or none are set.
+	WebhookURL, WebhookSecret string
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -59,6 +64,16 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			// Without the value, which can have a password.
 			bad("KONTINER_CARGO_LOKI_URL", errors.New("must be like http://10.0.0.5:30310, without a user, query, or fragment"))
+		}
+	}
+	c.WebhookURL, c.WebhookSecret = getenv("KONTINER_CARGO_WEBHOOK_URL"), getenv("KONTINER_CARGO_WEBHOOK_SECRET")
+	if c.WebhookURL != "" || c.WebhookSecret != "" {
+		// The errors do not hold the values.
+		if err := webhook.CheckURL(c.WebhookURL); err != nil {
+			bad("KONTINER_CARGO_WEBHOOK_URL", err)
+		}
+		if err := webhook.CheckSecret(c.WebhookSecret); err != nil {
+			bad("KONTINER_CARGO_WEBHOOK_SECRET", err)
 		}
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {

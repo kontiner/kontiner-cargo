@@ -32,6 +32,7 @@ type Fake struct {
 	keys       map[string]*request                     // by idempotency key
 	secrets    map[string]map[string]map[string][]byte // by Box and name
 	logs       map[string]*sdk.Logs                    // by Box
+	volumes    []sdk.Volume
 }
 
 type box struct {
@@ -70,6 +71,20 @@ func (f *Fake) SetInstances(name string, instances ...sdk.Instance) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.boxes[name].box.Instances = instances
+}
+
+// SetVolumes says which volumes there are. A manifest makes none here.
+func (f *Fake) SetVolumes(volumes ...sdk.Volume) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.volumes = volumes
+}
+
+// ListVolumes is part of kontiner.Cluster.
+func (f *Fake) ListVolumes(context.Context) ([]sdk.Volume, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.volumes), f.err
 }
 
 // Boxes returns the names of the Boxes, sorted.

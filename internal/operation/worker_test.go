@@ -344,3 +344,51 @@ func TestTenantWithWorkIsNotDeleted(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// What Finished stores is stored once, with the end of the operation or not
+// at all.
+func TestFinished(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.db.Exec(ctx, "CREATE TABLE ended (id text, state text, reason text)"); err != nil {
+		t.Fatal(err)
+	}
+	good, bad := f.start("good", "x", nil), f.start("bad", "y", nil)
+	var mu sync.Mutex
+	broken := true
+	w := f.worker(map[string]Handler{
+		"good": func(_ context.Context, op Operation) (Step, error) {
+			if op.Progress == nil {
+				return Again(0, 1), nil
+			}
+			return Done(), nil
+		},
+		"bad": func(context.Context, Operation) (Step, error) { return Fail("why"), nil },
+	})
+	w.lease = 200 * time.Millisecond
+	w.Finished = func(ctx context.Context, tx pgx.Tx, op Operation) error {
+		mu.Lock()
+		defer mu.Unlock()
+		fail := op.ID == bad.ID && broken
+		if fail {
+			broken, op.Reason = false, "must not stay"
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO ended VALUES ($1, $2, $3)", op.ID, string(op.State), op.Reason); err != nil {
+			return err
+		}
+		if fail {
+			return errors.New("broken once")
+		}
+		return nil
+	}
+	f.run(w)
+	f.wait(good, Succeeded)
+	f.wait(bad, Failed)
+	var got string
+	if err := f.db.QueryRow(ctx, "SELECT string_agg(id || ' ' || state || ' ' || reason, ',' ORDER BY state DESC) FROM ended").Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := good.ID + " succeeded ," + bad.ID + " failed why"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

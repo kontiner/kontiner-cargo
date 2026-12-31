@@ -33,6 +33,8 @@ type Cluster interface {
 	// Logs returns recent lines of the instances of a Box, or sdk.ErrNotFound
 	// if it has none.
 	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
+	// ListVolumes returns all volumes, with how full they are if that is known.
+	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 }
 
 var _ Cluster = (*sdk.Client)(nil)

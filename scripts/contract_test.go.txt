@@ -43,7 +43,9 @@ func TestCargoProgram(t *testing.T) {
 	const address = "127.0.0.1:18097"
 	env := append(os.Environ(), "KONTINER_CARGO_DATABASE_URL="+os.Getenv("KONTINER_CARGO_TEST_DATABASE_URL"),
 		"KONTINER_CARGO_LISTEN="+address, "KONTINER_CARGO_KONTINER_URL="+c.server, "KONTINER_CARGO_KONTINER_CERTS="+certs,
-		"KONTINER_CARGO_LOKI_URL="+os.Getenv("KONTINER_CARGO_TEST_LOKI_URL"))
+		"KONTINER_CARGO_LOKI_URL="+os.Getenv("KONTINER_CARGO_TEST_LOKI_URL"),
+		// With the dot it is only refused when the program connects.
+		"KONTINER_CARGO_WEBHOOK_URL=https://localhost.:1/", "KONTINER_CARGO_WEBHOOK_SECRET=whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
 	program := func(args ...string) *exec.Cmd {
 		cmd := exec.Command(os.Getenv("CARGO_PROGRAM"), args...)
 		cmd.Env = env
@@ -64,6 +66,12 @@ func TestCargoProgram(t *testing.T) {
 		_ = serve.Wait()
 		if t.Failed() {
 			t.Logf("the log of the program:\n%s", &log)
+			return
+		}
+		// Only now: the program writes to it while it runs.
+		if s := log.String(); !strings.Contains(s, `"type":"deployment.succeeded"`) || !strings.Contains(s, "the address is not on the public internet") ||
+			strings.Contains(s, "cannot check how full the volumes are") {
+			t.Errorf("webhooks: the log of the program:\n%s", s)
 		}
 	})
 

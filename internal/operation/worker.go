@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/savana-id/kontiner-cargo/internal/store"
@@ -49,6 +50,10 @@ type Worker struct {
 	// Poll is the pause between two looks for work, if there was none. Tests
 	// shorten it before Run.
 	Poll time.Duration
+	// Finished, if set before Run, is called when an operation ends, with its
+	// last state. tx also saves that state, so what it stores there is stored
+	// once. If it fails, the last step is done again.
+	Finished func(ctx context.Context, tx pgx.Tx, op Operation) error
 
 	db       *pgxpool.Pool
 	log      *slog.Logger
@@ -161,14 +166,23 @@ func (w *Worker) save(ctx context.Context, op Operation, lease string, step Step
 			return err
 		}
 	}
-	tag, err := w.db.Exec(ctx, `UPDATE operations SET state = $3, reason = $4, progress = coalesce($5, progress), failures = $6,
-			due_at = now() + $7, lease = NULL, leased_until = NULL,
-			finished_at = CASE WHEN $3 IN ('succeeded', 'failed') THEN now() END
-		WHERE id = $1 AND lease = $2`, op.ID, lease, string(step.state), step.reason, progress, failures, step.after)
+	saved := false
+	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE operations SET state = $3, reason = $4, progress = coalesce($5, progress), failures = $6,
+				due_at = now() + $7, lease = NULL, leased_until = NULL,
+				finished_at = CASE WHEN $3 IN ('succeeded', 'failed') THEN now() END
+			WHERE id = $1 AND lease = $2`, op.ID, lease, string(step.state), step.reason, progress, failures, step.after)
+		saved = err == nil && tag.RowsAffected() > 0
+		if !saved || w.Finished == nil || step.state != Succeeded && step.state != Failed {
+			return err
+		}
+		op.State, op.Reason = step.state, step.reason
+		return w.Finished(ctx, tx, op)
+	})
 	if err != nil {
 		return fmt.Errorf("save operation %s: %w", op.ID, err)
 	}
-	if tag.RowsAffected() == 0 {
+	if !saved {
 		// Another worker did the step again, and what it found counts.
 		w.log.Warn("a step took longer than its lease", "operation", op.ID, "kind", op.Kind)
 	}
