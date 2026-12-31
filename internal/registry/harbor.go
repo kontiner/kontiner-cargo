@@ -23,7 +23,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 )
 
 // ErrUnavailable means that Harbor did not answer as expected.
@@ -60,12 +60,12 @@ type Registry struct {
 	log  *slog.Logger
 	app  *github.App
 	// cluster gets the accounts to pull. It is nil if there is none.
-	cluster kontiner.Cluster
+	cluster *link.Cluster
 	client  *http.Client
 }
 
 // New returns the registry. It does not contact Harbor.
-func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, cluster kontiner.Cluster, s Settings) (*Registry, error) {
+func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, cluster *link.Cluster, s Settings) (*Registry, error) {
 	if err := errors.Join(CheckURL(s.URL), CheckURL(s.Audience)); err != nil {
 		return nil, err
 	}

@@ -63,7 +63,7 @@ func TestEvents(t *testing.T) {
 	a := newAppAPI(t)
 	log := slog.New(slog.DiscardHandler)
 	ctx, cancel := context.WithCancel(context.Background())
-	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.all, nil))
+	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.s.cluster, nil))
 	w.Finished, w.Poll = application.Finished, 20*time.Millisecond
 	done := make(chan struct{})
 	go func() { defer close(done); w.Run(ctx) }()
@@ -114,7 +114,7 @@ func TestEvents(t *testing.T) {
 	check := func(volumes ...sdk.Volume) []map[string]any {
 		t.Helper()
 		a.cluster.SetVolumes(volumes...)
-		if err := application.CheckVolumes(ctx, a.db, a.all); err != nil {
+		if err := application.CheckVolumes(ctx, a.db, a.s.cluster); err != nil {
 			t.Fatal(err)
 		}
 		return slices.DeleteFunc(a.events(), func(e map[string]any) bool { return e["type"] != application.VolumeAlmostFull })
@@ -165,7 +165,7 @@ func TestEvents(t *testing.T) {
 	theirs.Name = "other-db"
 	a.all.Of("other").SetVolumes(theirs)
 	a.cluster.Fail(&sdk.APIError{Status: 500, Message: "no"})
-	if err := application.CheckVolumes(ctx, a.db, a.all); err == nil || !strings.Contains(err.Error(), "acme") {
+	if err := application.CheckVolumes(ctx, a.db, a.s.cluster); err == nil || !strings.Contains(err.Error(), "acme") {
 		t.Errorf("got %v", err)
 	}
 	found := slices.ContainsFunc(a.events(), func(e map[string]any) bool {

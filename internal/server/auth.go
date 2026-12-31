@@ -18,6 +18,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/store"
@@ -154,8 +155,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, CodeForbidden, "The role of this API key does not allow this.")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "This does not exist, or the API key has no access to it.")
-	case errors.Is(err, kontiner.ErrTenantInUse):
-		writeError(w, http.StatusConflict, CodeAlreadyExists, "Somebody else uses a tenant with this name in the cluster. Choose another name.")
+	case errors.Is(err, kontiner.ErrTenantExists):
+		writeError(w, http.StatusConflict, CodeInCluster, "The cluster already has a tenant with this name. It may belong to somebody else. Choose another name, or send useExisting if you are sure that it belongs to this tenant.")
+	case errors.Is(err, link.ErrNotConnected):
+		writeError(w, http.StatusConflict, CodeNotConnected, "The platform has not connected this tenant to the cluster yet.")
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, CodeAlreadyExists, "This name is taken. The name of a deleted tenant stays taken.")
 	case errors.Is(err, store.ErrNotEmpty):

@@ -27,7 +27,7 @@ type registryAPI struct {
 // repository 70, siti/shop. 71 is not picked.
 func newRegistryAPI(t *testing.T) registryAPI {
 	a := registryAPI{newGitHubAPI(t), harbortest.New(t), nil}
-	images, err := registry.New(a.db, a.s.log, a.gh.App, a.all, // one logger, so that only one writes at a time
+	images, err := registry.New(a.db, a.s.log, a.gh.App, a.s.cluster, // one logger, so that only one writes at a time
 		registry.Settings{Audience: cargoURL, URL: "https://registry.example.com", User: harbortest.User, Password: harbortest.Password})
 	if err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
@@ -45,6 +46,15 @@ func (s *Server) applicationRoutes() {
 
 // errNoCluster means that the operator has not connected Kontiner.
 var errNoCluster = errors.New("no Kontiner cluster is set")
+
+// connected is for requests that need the tenant in the cluster, now or in an
+// operation.
+func (s *Server) connected(r *http.Request, db database.DB) error {
+	if s.cluster == nil {
+		return errNoCluster
+	}
+	return s.cluster.Check(r.Context(), db, r.PathValue("tenant"))
+}
 
 // unavailable reports whether Kontiner could not answer. What the reason is
 // matters to the operator only.
@@ -94,8 +104,8 @@ func updateApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 }
 
 func (s *Server) deleteApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	name := r.PathValue("application")
 	box, err := application.Box(r.Context(), tx, environmentOf(r), name)
@@ -151,8 +161,8 @@ func (s *Server) listVariables(w http.ResponseWriter, r *http.Request, _ auth.Ke
 }
 
 func (s *Server) changeVariables(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	var in struct {
 		Set    []application.SetVariable `json:"set"`
@@ -170,8 +180,8 @@ func (s *Server) changeVariables(r *http.Request, _ auth.Key, tx pgx.Tx) (result
 }
 
 func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	var in struct {
 		Image string `json:"image"`
@@ -208,8 +218,8 @@ func (s *Server) listRollbacks(w http.ResponseWriter, r *http.Request, _ auth.Ke
 }
 
 func (s *Server) rollback(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	var in struct {
 		Deployment string `json:"deployment"`

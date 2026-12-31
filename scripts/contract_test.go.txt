@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -26,10 +27,10 @@ import (
 
 func TestCargoContract(t *testing.T) {
 	c := startCluster(t)
-	cluster := kontiner.New(c.client(t, "cargo", ca.RolePlatform))
+	cluster := kontiner.New(c.client(t, "cargo", ca.RolePlatform), "test")
 	kontinertest.Contract(t, cluster, "shop", "registry.lab.example/web:1")
 
-	// An operator can make an empty tenant first, with a quota.
+	// An operator made a tenant first, with a quota. That stays.
 	green, err := c.client(t, "test", ca.RoleOperator).ForTenant("green")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestCargoContract(t *testing.T) {
 	if _, err := green.SetTenantQuota(t.Context(), quota); err != nil {
 		t.Fatal(err)
 	}
-	if err := cluster.CreateTenant(t.Context(), "green"); err != nil {
+	if err := cluster.CreateTenant(t.Context(), "green"); !errors.Is(err, kontiner.ErrTenantExists) {
 		t.Fatal(err)
 	}
 	if now, err := green.TenantUsage(t.Context()); err != nil || now.Quota != quota {

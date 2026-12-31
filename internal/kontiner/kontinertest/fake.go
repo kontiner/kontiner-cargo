@@ -25,11 +25,18 @@ import (
 // Cluster has a Fake for each tenant.
 type Cluster struct {
 	mu      sync.Mutex
+	id      string
 	tenants map[string]*Fake
 }
 
 // NewCluster returns a cluster without tenants.
-func NewCluster() *Cluster { return &Cluster{tenants: map[string]*Fake{}} }
+func NewCluster() *Cluster { return &Cluster{id: "sha256:test", tenants: map[string]*Fake{}} }
+
+// ID is part of kontiner.Cluster.
+func (c *Cluster) ID() string { return c.id }
+
+// Another returns an empty cluster with another ID.
+func (c *Cluster) Another() *Cluster { n := NewCluster(); n.id = c.id + "-2"; return n }
 
 // Of returns what is in a tenant, which does not have to be made yet.
 func (c *Cluster) Of(name string) *Fake {
@@ -37,6 +44,7 @@ func (c *Cluster) Of(name string) *Fake {
 	defer c.mu.Unlock()
 	if c.tenants[name] == nil {
 		c.tenants[name] = New()
+		c.tenants[name].made = false
 	}
 	return c.tenants[name]
 }
@@ -60,8 +68,8 @@ func (c *Cluster) CreateTenant(_ context.Context, name string) error {
 	if f.err != nil {
 		return f.err
 	}
-	if len(f.boxes)+len(f.volumes) > 0 {
-		return kontiner.ErrTenantInUse
+	if f.made {
+		return kontiner.ErrTenantExists
 	}
 	f.made = true
 	return nil
@@ -96,7 +104,7 @@ type request struct {
 
 // New returns an empty tenant, in which every operation succeeds at once.
 func New() *Fake {
-	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
+	return &Fake{made: true, boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
 		secrets: map[string]map[string]map[string][]byte{}, logs: map[string]*sdk.Logs{}}
 }
 
@@ -235,7 +243,9 @@ func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*s
 	if f.err != nil {
 		return nil, f.err
 	}
-	f.made = true
+	if !f.made {
+		return nil, sdk.ErrNotFound
+	}
 	b, err := parse(manifest)
 	if err != nil {
 		return nil, err
@@ -330,7 +340,9 @@ func (f *Fake) PutSecret(_ context.Context, box, name string, u sdk.SecretUpdate
 	if f.err != nil {
 		return sdk.SecretMetadata{}, f.err
 	}
-	f.made = true
+	if !f.made {
+		return sdk.SecretMetadata{}, sdk.ErrNotFound
+	}
 	if len(u.Values) == 0 {
 		return sdk.SecretMetadata{}, apiError(http.StatusBadRequest, "invalid", "invalid Secret keys or source version")
 	}

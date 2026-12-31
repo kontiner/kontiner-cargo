@@ -20,7 +20,7 @@ const privateImage = "registry.example.com/cargo-acme/shop/production/web@sha256
 func newPullAPI(t *testing.T) registryAPI {
 	a := newRegistryAPI(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	w := operation.NewWorker(a.db, a.s.log, application.Handlers(a.db, a.s.log, a.all, a.images.PreparePull))
+	w := operation.NewWorker(a.db, a.s.log, application.Handlers(a.db, a.s.log, a.s.cluster, a.images.PreparePull))
 	w.Poll = 20 * time.Millisecond
 	done := make(chan struct{})
 	go func() { defer close(done); w.Run(ctx) }()

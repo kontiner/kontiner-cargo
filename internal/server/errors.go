@@ -19,6 +19,8 @@ const (
 	// The request was done before, and its answer cannot be given again.
 	CodeAlreadyDone           = "already_done"
 	CodeBeingDeleted          = "being_deleted"
+	CodeInCluster             = "exists_in_cluster"
+	CodeNotConnected          = "not_connected"
 	CodeKontinerUnavailable   = "kontiner_unavailable"
 	CodeNoLogHistory          = "no_log_history"
 	CodeLogHistoryUnavailable = "log_history_unavailable"

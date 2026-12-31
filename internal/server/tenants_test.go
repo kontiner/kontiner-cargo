@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,10 +9,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 )
 
 // want sends a request and checks the status.
@@ -41,13 +46,28 @@ func TestTenantInKontiner(t *testing.T) {
 	if !a.all.Of("toko").Made() || a.all.Of("warung").Made() {
 		t.Error("the tenant is not in Kontiner, or another one is")
 	}
+	if b := a.want(200, "platform", "GET", make+"/toko/cluster", ""); !strings.Contains(b, `"connected":true,"existing":false`) {
+		t.Errorf("got %s", b)
+	}
 
-	// Someone uses Kontiner without Kontiner Cargo.
-	if _, err := a.all.Of("warung").Apply(t.Context(), []byte("kind: Box\nmetadata: {name: x}\n"), sdk.ApplyOptions{}); err != nil {
+	// Somebody uses Kontiner without Kontiner Cargo. It does not matter whether
+	// there is something in the tenant.
+	for _, name := range []string{"empty", "occupied"} {
+		if err := a.all.CreateTenant(t.Context(), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.all.Of("occupied").Apply(t.Context(), []byte("kind: Box\nmetadata: {name: x}\n"), sdk.ApplyOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	wantError(t, a.call("platform", "POST", make, `{"name":"warung"}`), http.StatusConflict, CodeAlreadyExists)
-	a.want(404, "platform", "GET", make+"/warung", "")
+	for _, name := range []string{"empty", "occupied"} {
+		wantError(t, a.call("platform", "POST", make, `{"name":"`+name+`"}`), http.StatusConflict, CodeInCluster)
+		a.want(404, "platform", "GET", make+"/"+name, "")
+		a.want(201, "platform", "POST", make, `{"name":"`+name+`","useExisting":true}`)
+		if b := a.want(200, "platform", "GET", make+"/"+name+"/cluster", ""); !strings.Contains(b, `"connected":true,"existing":true`) {
+			t.Errorf("got %s", b)
+		}
+	}
 
 	// Kontiner has no such names.
 	for _, name := range []string{"a--b", "default"} {
@@ -57,6 +77,96 @@ func TestTenantInKontiner(t *testing.T) {
 	// Without a cluster there is nothing to make.
 	a.s.cluster = nil
 	a.want(201, "platform", "POST", make, `{"name":"later"}`)
+	wantError(t, a.call("platform", "PUT", make+"/later/cluster", `{}`), http.StatusServiceUnavailable, CodeKontinerUnavailable)
+}
+
+// The program was used before the platform had to connect tenants, or it gets
+// another cluster.
+func TestConnectATenantLater(t *testing.T) {
+	a := newAppAPI(t)
+	const app, database = "/v1/tenants/acme/projects/shop/environments/production/applications/web", "/v1/tenants/acme/projects/shop/environments/production/databases"
+	const cluster = "/v1/tenants/acme/cluster"
+	old := a.all
+	a.all = old.Another()
+	a.s.cluster = link.New(a.all)
+	if names, err := a.s.cluster.Unconnected(t.Context(), a.db); err != nil || !slices.Equal(names, []string{"acme", "other"}) {
+		t.Errorf("got %v, %v", names, err)
+	}
+	if b := a.want(200, "platform", "GET", cluster, ""); !strings.Contains(b, `"connected":false`) {
+		t.Errorf("got %s", b)
+	}
+	if err := a.all.CreateTenant(t.Context(), "acme"); err != nil { // by somebody else
+		t.Fatal(err)
+	}
+	blocked := func() {
+		t.Helper()
+		for _, c := range [][3]string{
+			{"GET", app + "/status", ""}, {"GET", app + "/logs", ""}, {"GET", app + "/logs/stream", ""},
+			{"POST", app + "/deployments", `{"image":"example.com/web@sha256:` + strings.Repeat("a", 64) + `"}`},
+			{"POST", app + "/rollbacks", `{"deployment":"dep_x"}`},
+			{"PATCH", app + "/variables", `{"set":[{"name":"A","value":"x","secret":true}]}`}, {"DELETE", app, ""},
+			{"POST", database, `{"name":"main","application":"web"}`}, {"PATCH", database + "/main", `{"memoryMiB":512}`}, {"DELETE", database + "/main", ""},
+		} {
+			wantError(t, a.call("owner", c[0], c[1], c[2]), http.StatusConflict, CodeNotConnected)
+		}
+	}
+	blocked()
+	wantError(t, a.call("platform", "PUT", cluster, `{}`), http.StatusConflict, CodeInCluster)
+	wantError(t, a.call("owner", "PUT", cluster, `{"useExisting":true}`), http.StatusForbidden, CodeForbidden)
+	blocked()
+
+	// Several at once connect it once.
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() { a.want(200, "platform", "PUT", cluster, `{"useExisting":true}`) })
+	}
+	wg.Wait()
+	if b := a.want(200, "platform", "GET", cluster, ""); !strings.Contains(b, `"connected":true,"existing":true`) {
+		t.Errorf("got %s", b)
+	}
+	a.want(200, "owner", "GET", app+"/status", "")
+	a.want(200, "platform", "PUT", cluster, `{}`) // again
+	if n := strings.Count(a.want(200, "platform", "GET", "/v1/activity", ""), "tenant.connect"); n != 6 {
+		t.Errorf("%d entries in the activity log", n)
+	}
+	if names, err := a.s.cluster.Unconnected(t.Context(), a.db); err != nil || !slices.Equal(names, []string{"other"}) {
+		t.Errorf("got %v, %v", names, err)
+	}
+
+	// It is still connected to the first one.
+	a.s.cluster = link.New(old)
+	a.want(200, "owner", "GET", app+"/status", "")
+}
+
+// The second attempt waits for the first, and does not take its tenant for one
+// of somebody else.
+func TestConnectTwiceAtOnce(t *testing.T) {
+	a := newAPI(t)
+	ctx := t.Context()
+	cluster := link.New(a.all.Another())
+	first, err := a.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Rollback(context.Background()) }()
+	if _, err := cluster.Connect(ctx, first, "acme", false); err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() {
+		second <- pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, "acme", false); return err })
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("it did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := first.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Error(err)
+	}
 }
 
 func TestFromTenantToEnvironment(t *testing.T) {

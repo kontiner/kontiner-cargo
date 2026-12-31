@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
@@ -47,7 +49,13 @@ func newAPI(t *testing.T) *api {
 	keys := auth.NewKeys(db)
 	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, all: kontinertest.NewCluster()}
 	a.cluster = a.all.Of("acme")
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.all, nil, nil, nil)
+	cluster := link.New(a.all)
+	for _, name := range []string{"acme", "other"} {
+		if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, name, false); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, cluster, nil, nil, nil)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

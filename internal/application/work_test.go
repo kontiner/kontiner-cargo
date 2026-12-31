@@ -19,6 +19,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
@@ -53,7 +54,7 @@ func TestManifest(t *testing.T) {
 type fixture struct {
 	*testing.T
 	db   *pgxpool.Pool
-	all  *kontinertest.Cluster
+	all  *link.Cluster
 	fake *kontinertest.Fake // the tenant acme in it
 	env  Environment
 }
@@ -68,14 +69,15 @@ func setup(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	all := kontinertest.NewCluster()
-	f := fixture{t, db, all, all.Of("acme"), Environment{"acme", "shop", "production"}}
+	fake := kontinertest.NewCluster()
+	f := fixture{t, db, link.New(fake), fake.Of("acme"), Environment{"acme", "shop", "production"}}
 	f.do(func(tx pgx.Tx) error {
 		_, err1 := tenant.Create(ctx, tx, "acme", "")
 		_, err2 := tenant.CreateProject(ctx, tx, "acme", "shop", "")
 		_, err3 := tenant.CreateEnvironment(ctx, tx, "acme", "shop", "production")
 		_, err4 := Create(ctx, tx, f.env, "web", Defaults)
-		return errors.Join(err1, err2, err3, err4)
+		_, err5 := f.all.Connect(ctx, tx, "acme", false)
+		return errors.Join(err1, err2, err3, err4, err5)
 	})
 	work, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -301,4 +303,27 @@ func TestNewBox(t *testing.T) {
 			t.Errorf("%s in %s: got %s", c.name, c.tenant, box)
 		}
 	}
+}
+
+func TestTenantThatIsNotConnected(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	if _, err := f.db.Exec(ctx, "UPDATE cluster_tenants SET cluster = 'another'"); err != nil {
+		t.Fatal(err)
+	}
+	d := f.wait(f.deploy(image("b")), operation.Failed)
+	if !strings.Contains(d.Reason, "not connected") {
+		t.Errorf("got %q", d.Reason)
+	}
+	var op operation.Operation
+	f.do(func(tx pgx.Tx) (err error) { op, err = Delete(ctx, tx, f.env, "web"); return err })
+	time.Sleep(200 * time.Millisecond)
+	if now, err := operation.Get(ctx, f.db, "acme", op.ID); err != nil || now.State == operation.Failed || len(f.fake.Boxes()) != 1 {
+		t.Errorf("the delete does not wait: %+v, %v", now, err)
+	}
+	if _, err := f.db.Exec(ctx, "UPDATE cluster_tenants SET cluster = 'sha256:test'"); err != nil {
+		t.Fatal(err)
+	}
+	f.eventually("the Box is deleted", func() bool { return len(f.fake.Boxes()) == 0 })
 }

@@ -34,8 +34,8 @@ func (s *Server) getDatabase(w http.ResponseWriter, r *http.Request, _ auth.Key)
 }
 
 func (s *Server) createDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	in := struct {
 		Name        string `json:"name"`
@@ -54,8 +54,8 @@ func (s *Server) createDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result,
 }
 
 func (s *Server) updateDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	name := r.PathValue("database")
 	d, err := application.UpdateDatabase(r.Context(), tx, environmentOf(r), name, func(now *application.DatabaseSettings) error {
@@ -65,8 +65,8 @@ func (s *Server) updateDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result,
 }
 
 func (s *Server) deleteDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	if s.cluster == nil {
-		return result{}, errNoCluster
+	if err := s.connected(r, tx); err != nil {
+		return result{}, err
 	}
 	name := r.PathValue("database")
 	op, err := application.DeleteDatabase(r.Context(), tx, environmentOf(r), name)

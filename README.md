@@ -43,6 +43,16 @@ curl -H "Authorization: Bearer $KEY" localhost:8080/v1/tenants/acme/keys
 
 Whoever has a platform key controls every tenant, so only this command makes one, and the API cannot. Keys of a tenant are made through the API, with the role `owner`, `developer`, or `viewer`. [One table](internal/auth/roles.go) says what each role may do.
 
+### Tenants in the cluster
+
+A new tenant is made in Kontiner too. If the cluster already has one with that name, the request is refused, because it may belong to somebody else. Send `"useExisting":true` only if you are sure that it belongs to the same customer. The same goes for a lost answer: a second attempt can find the tenant that the first one made.
+
+Tenants from before this version, or from before Kontiner Cargo got another cluster or the cluster another CA, must be connected first. The log names them at the start. Until then, nothing reaches the cluster for them.
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:8080/v1/tenants/acme/cluster
+```
+
 ### Activity log
 
 Every change is stored with the key that made it, in the same transaction. A website can send the name of its user in the header `Kontiner-Cargo-User`. That name is not verified. Read the log at `/v1/tenants/{tenant}/activity`, or at `/v1/activity` with a platform key.
