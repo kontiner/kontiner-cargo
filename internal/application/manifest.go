@@ -69,11 +69,22 @@ type service struct {
 	ShareWith  []string `yaml:"shareWith,omitempty"`
 }
 
+type ingress struct {
+	Host    string `yaml:"host"`
+	Path    string `yaml:"path"`
+	Service string `yaml:"service"`
+	TLSRef  string `yaml:"tlsRef"`
+}
+
+// wildcard is the certificate that the operator gave to Kontiner. Only its
+// entrance has the key.
+const wildcard = "platform-wildcard"
+
 // PullSecret is the Secret in the Box of an application that has the account to
 // pull its images. Its values are replaced now and then.
 const PullSecret = "image-pull"
 
-// web is the name of the Workload and the Service in each Box.
+// web is the name of the Workload, the Service, and the Ingress in each Box.
 const web = "web"
 
 // manifest describes the Box of an application.
@@ -94,11 +105,17 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 		w.ImagePullSecrets = []secretRef{{PullSecret}}
 	}
 	w.Resources = limits(a.CPUMillis, a.MemoryMiB, a.StorageMiB)
-	return encode(
-		document{version, "Box", metadata{a.box}, map[string][]member{"members": {{"Workload", web}, {"Service", web}}}},
-		document{version, "Workload", metadata{web}, w},
-		document{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
-	)
+	members := []member{{"Workload", web}, {"Service", web}}
+	var public []document
+	if host := a.host(); host != "" {
+		members = append(members, member{"Ingress", web})
+		public = []document{{version, "Ingress", metadata{web}, ingress{Host: host, Path: "/", Service: web, TLSRef: wildcard}}}
+	}
+	return encode(append([]document{
+		{version, "Box", metadata{a.box}, map[string][]member{"members": members}},
+		{version, "Workload", metadata{web}, w},
+		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
+	}, public...)...)
 }
 
 // limits reserves the memory, and a quarter of the CPU: more can be used while

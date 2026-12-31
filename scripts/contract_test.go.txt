@@ -5,9 +5,15 @@ package sdk_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +27,7 @@ import (
 	kontiner "github.com/savana-id/kontiner/internal/cargokontiner"
 	"github.com/savana-id/kontiner/internal/logbuf"
 	"github.com/savana-id/kontiner/internal/logship"
+	"github.com/savana-id/kontiner/internal/master"
 	"github.com/savana-id/kontiner/sdk"
 	"github.com/savana-id/kontiner/sdk/kontinertest"
 )
@@ -66,7 +73,7 @@ func TestCargoProgram(t *testing.T) {
 	const address = "127.0.0.1:18097"
 	env := append(os.Environ(), "KONTINER_CARGO_DATABASE_URL="+os.Getenv("KONTINER_CARGO_TEST_DATABASE_URL"),
 		"KONTINER_CARGO_LISTEN="+address, "KONTINER_CARGO_KONTINER_URL="+c.server, "KONTINER_CARGO_KONTINER_CERTS="+certs,
-		"KONTINER_CARGO_LOKI_URL="+os.Getenv("KONTINER_CARGO_TEST_LOKI_URL"),
+		"KONTINER_CARGO_LOKI_URL="+os.Getenv("KONTINER_CARGO_TEST_LOKI_URL"), "KONTINER_CARGO_APPS_DOMAIN=apps.example.com",
 		// With the dot it is only refused when the program connects.
 		"KONTINER_CARGO_WEBHOOK_URL=https://localhost.:1/", "KONTINER_CARGO_WEBHOOK_SECRET=whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
 	program := func(args ...string) *exec.Cmd {
@@ -159,6 +166,7 @@ func TestCargoProgram(t *testing.T) {
 		}
 		follow(d.ID)
 	}
+	go entrance(t.Context(), c)
 	deploy("a")
 	operator := c.client(t, "test", ca.RoleOperator)
 	secrets := func(want int) {
@@ -216,6 +224,7 @@ func TestCargoProgram(t *testing.T) {
 	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, stored+"cargo-web-") {
 		t.Errorf("Boxes: %+v", list)
 	}
+	subdomain(t, c, operator, box, want(200, "GET", app+"/web", ""))
 	databases(t, operator, box, want, eventually)
 	logs(t, c, operator, box, func(path string) string { return want(200, "GET", app+"/web/logs"+path, "") })
 	want(202, "DELETE", app+"/web", "")
@@ -225,6 +234,64 @@ func TestCargoProgram(t *testing.T) {
 	}
 	if list, err := operator.ListSecrets(context.Background(), box); err != nil || len(list) != 0 {
 		t.Errorf("Secrets after the delete: %+v, %v", list, err)
+	}
+}
+
+// entrance confirms each new route, as the worker with Traefik does when that
+// has loaded it. Without this no deployment with a hostname ends.
+func entrance(ctx context.Context, c *cluster_) {
+	for ; ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		if now, err := c.m.IngressConfig(); err == nil && now.Generation > 0 {
+			_, _ = c.m.AckIngress("w1", "traefik", now.Generation)
+		}
+	}
+}
+
+// subdomain checks that the entrance gets the hostname of the application, with
+// the wildcard certificate of the operator, and that the tenant has no key.
+func subdomain(t *testing.T, c *cluster_, operator *sdk.Client, box, application string) {
+	t.Helper()
+	const host = "shop-web.apps.example.com"
+	if !strings.Contains(application, `"url":"https://`+host+`"`) {
+		t.Errorf("application: %s", application)
+	}
+	list, err := operator.ListIngresses(t.Context())
+	if err != nil || len(list) != 1 || list[0].Box != box || list[0].Host != host || list[0].Path != "/" || list[0].Service != "web" || list[0].TLSRef != "platform-wildcard" {
+		t.Fatalf("Ingresses: %+v, %v", list, err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.apps.example.com"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	route := []master.IngressRoute{{Box: list[0].Box, Host: list[0].Host, TLSRef: list[0].TLSRef}}
+	if pairs, notes := c.m.IngressTLS(route); len(pairs) != 0 || len(notes) != 1 {
+		t.Errorf("without a certificate: %d, %v", len(pairs), notes)
+	}
+	if _, err := operator.PutSecret(t.Context(), master.IngressBox, "platform-wildcard", sdk.SecretUpdate{Values: map[string][]byte{
+		"tls.crt": certPEM, "tls.key": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}}); err != nil {
+		t.Fatal(err)
+	}
+	if pairs, notes := c.m.IngressTLS(route); len(pairs) != 1 || pairs[0].Host != host || !bytes.Equal(pairs[0].Cert, certPEM) || len(notes) != 0 {
+		t.Errorf("certificate: %d, %v", len(pairs), notes)
+	}
+	secrets, err := operator.ListSecrets(t.Context(), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range secrets {
+		if s.Name == "platform-wildcard" {
+			t.Error("the tenant has the key of the certificate")
+		}
 	}
 }
 

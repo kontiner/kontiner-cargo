@@ -8,6 +8,8 @@ spec:
       name: web
     - kind: Service
       name: web
+    - kind: Ingress
+      name: web
 ---
 apiVersion: kontiner.io/v1alpha1
 kind: Workload
@@ -47,3 +49,13 @@ spec:
   protocol: http
   port: 80
   targetPort: 8080
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  host: shop-web.apps.example.com
+  path: /
+  service: web
+  tlsRef: platform-wildcard
