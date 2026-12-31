@@ -262,8 +262,9 @@ func TestDelete(t *testing.T) {
 	// Nothing is left that keeps the environment or the tenant.
 	f.eventually("the tenant can be deleted", func() bool {
 		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-			return errors.Join(tenant.DeleteEnvironment(ctx, tx, "acme", "shop", "production"),
-				tenant.DeleteProject(ctx, tx, "acme", "shop"), tenant.Delete(ctx, tx, "acme"))
+			err := errors.Join(tenant.DeleteEnvironment(ctx, tx, "acme", "shop", "production"), tenant.DeleteProject(ctx, tx, "acme", "shop"))
+			_, last := tenant.Delete(ctx, tx, "acme")
+			return errors.Join(err, last)
 		}) == nil
 	})
 }

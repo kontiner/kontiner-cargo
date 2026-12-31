@@ -18,6 +18,16 @@ type Tenant struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+// Deleted is a tenant that was deleted.
+type Deleted struct {
+	Name      string    `json:"name"`
+	DeletedAt time.Time `json:"deletedAt"`
+	// Images is "deleting" until the registry has confirmed that they are gone,
+	// then "deleted". It is "kept" if the project in the registry was there
+	// before Kontiner Cargo used it: then the operator must delete it.
+	Images string `json:"images"`
+}
+
 // Project groups the environments of one product.
 type Project struct {
 	Name        string    `json:"name"`
@@ -68,8 +78,30 @@ func Update(ctx context.Context, db database.DB, name, displayName string) (Tena
 }
 
 // Delete deletes a tenant without projects and without work that runs, and
-// its keys, finished operations, and links to GitHub. db must be a transaction.
-func Delete(ctx context.Context, db database.DB, name string) error {
+// its keys, finished operations, and links to GitHub. The registry deletes its
+// images after that. db must be a transaction.
+func Delete(ctx context.Context, db database.DB, name string) (Deleted, error) {
+	if err := deleteAll(ctx, db, name); err != nil {
+		return Deleted{}, err
+	}
+	if _, err := db.Exec(ctx, "UPDATE tenant_names SET deleted_at = now() WHERE name = $1", name); err != nil {
+		return Deleted{}, err
+	}
+	return GetDeleted(ctx, db, name)
+}
+
+// GetDeleted returns a tenant that was deleted.
+func GetDeleted(ctx context.Context, db database.DB, name string) (Deleted, error) {
+	if !input.ValidName(name) {
+		return Deleted{}, store.ErrNotFound
+	}
+	// The project is in the table until Harbor has deleted it.
+	return store.One[Deleted](ctx, db, `SELECT n.name, n.deleted_at,
+			CASE WHEN p.name IS NULL THEN 'deleted' WHEN p.made THEN 'deleting' ELSE 'kept' END
+		FROM tenant_names n LEFT JOIN harbor_projects p ON p.tenant = n.name WHERE n.name = $1 AND n.deleted_at IS NOT NULL`, name)
+}
+
+func deleteAll(ctx context.Context, db database.DB, name string) error {
 	if _, err := db.Exec(ctx, "DELETE FROM api_keys WHERE tenant = $1", name); err != nil {
 		return err
 	}

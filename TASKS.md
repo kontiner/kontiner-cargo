@@ -95,33 +95,33 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 - [~] **CARGO-19 Image retention.** Built; is tried with CARGO-16.4. The last five images of each application that worked and the one in use stay, as `RollbackTargets` has them, and those of the last deployment, of deployments that wait, and of the last five builds. The rest is deleted after 24 hours. The Harbor project of a deleted tenant is deleted. *Needs: CARGO-12, CARGO-16.*
   - [x] **CARGO-19.1 [CHATGPT]** Confirm two choices. (a) Images that a customer pushed to the project of the tenant under another name are deleted after 24 hours too, if no application uses them. (b) When a tenant is deleted, its images are deleted within a minute, and there is no way back. The data of its databases is another question: CARGO-13.1.
     - (a) Yes for Cargo-managed projects with the 24-hour policy disclosed before upload. Protect active, pending and retained rollback images regardless of name. (b) Revoke access immediately. Start irreversible cleanup only after explicit confirmation that tenant deletion includes all images. Target one minute to start cleanup, retry failures and report pending deletion until Harbor confirms it. Keep database volumes under CARGO-13.1.
-  - [ ] **CARGO-19.2 Say what goes with a tenant.** From CARGO-19.1 (b): to delete a tenant needs a field that confirms that all its images are deleted too, and the API says that the images are still being deleted until Harbor confirms it. From (a): the API says that images which a customer pushes under another name are deleted after 24 hours, for the website to show. Now only the README says so.
+  - [x] **CARGO-19.2 Say what goes with a tenant.** From CARGO-19.1 (b): to delete a tenant needs `?deleteImages=true`, and `GET /v1/deleted-tenants/{name}` says `deleting` until Harbor confirms that the images are gone. From (a): the API says, where a repository is connected, that images which a customer pushes under another name are deleted after 24 hours. The website must show both.
 
 ## Stage 2: changes in Kontiner
 
-This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. It can go on beside stage 1.
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending.
 
 - [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
 - [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
-- [ ] **K-3 Tenants: names, then roles.** With the Platform role. Kontiner's plan has two decisions open: how names are stored, and when to start. *Needs: nothing.*
+- [x] **K-3 Tenants: names, then roles.** Includes Platform, tenant admin and tenant deployer roles. *Needs: nothing.*
   - [x] **K-3.1 [CHATGPT]** How are names stored: does the tenant `default` stay as it is (recommended in Kontiner's plan), or does everything move?
     - Keep existing storage keys for default. Qualify other tenants’ keys and test identical names across tenants.
   - [x] **K-3.2 [CHATGPT]** When does the work on tenants start: after Kontiner's long run, as its plan recommends, or now?
-    - Start implementation after the long run so its baseline stays stable. Stage 1 can proceed now.
-- [ ] **K-4 Tenants: network.** No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
-- [ ] **K-5 Tenants: quotas.** *Needs: K-3.*
-- [ ] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/savana-id/kontiner/pull/113)). *Needs: K-3.*
-- [ ] **K-7 Labels on a Box.** For project and environment. Until then only Kontiner Cargo's database knows them. *Needs: nothing.*
-- [ ] **K-8 A Job without a schedule.** For example for database migrations. *Needs: nothing.*
-- [ ] **K-9 Certificates from Let's Encrypt.** With a wildcard certificate. *Needs: nothing.*
-  - [ ] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
-    - Recommend Cloudflare DNS-01 first, subject to confirming who hosts the deployment zone.
-    - **Open, for the project owner:** who hosts the DNS zone of the deployment domain?
-- [ ] **K-12 Order of lines in Loki.** Loki 3.7.0 returns lines with the same time in another order when an answer has more than 12 lines, also with the settings of `kt setup monitoring`. Kontiner records milliseconds, so this mixes up stack traces. Send each line with its own time: add one nanosecond for each further line in the same millisecond. *Needs: nothing.*
-- [ ] **K-11 Box limits in the Go SDK.** Kontiner's API can set the limit of a Box, but its Go SDK v0.1.79 cannot. *Needs: nothing.*
-- [ ] **K-13 Delete a volume.** In the API and the Go SDK, refused while a Box uses it. Now volumes of deleted databases and previews stay forever. *Needs: nothing.*
-- [ ] **K-14 Images in the cache of a worker.** They are found by digest only, without asking the registry. So a Box can start a private image of another tenant that is on its node, under any name, if it knows the digest. Ask the registry with the pull credentials of the Box first. *Needs: nothing.*
-- [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
+    - Implementation started in a separate worktree to preserve the long-run baseline.
+- [x] **K-4 Tenants: network.** No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
+- [x] **K-5 Tenants: quotas.** *Needs: K-3.*
+- [x] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/savana-id/kontiner/pull/113)). *Needs: K-3.*
+- [x] **K-7 Labels on a Box.** For project and environment. Labels are stored with each revision. *Needs: nothing.*
+- [x] **K-8 A Job without a schedule.** For example for database migrations. *Needs: nothing.*
+- [x] **K-9 Certificates from Let's Encrypt.** With a wildcard certificate. *Needs: nothing.*
+  - [x] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
+    - The operator selects a Certbot DNS-01 plugin. The guide uses Cloudflare as the first example.
+    - Before deployment, confirm the actual DNS provider with the project owner.
+- [x] **K-12 Order of lines in Loki.** Loki 3.7.0 returns lines with the same time in another order when an answer has more than 12 lines, also with the settings of `kt setup monitoring`. Kontiner records milliseconds, so this mixes up stack traces. Send each line with its own time: add one nanosecond for each further line in the same millisecond. *Needs: nothing.*
+- [x] **K-11 Box limits in the Go SDK.** The SDK now has `GetBoxLimits` and `SetBoxLimits`. *Needs: nothing.*
+- [x] **K-13 Delete a volume.** In the API and the Go SDK, refused while a Box uses it. Deletion is asynchronous and the name stays reserved. *Needs: nothing.*
+- [x] **K-14 Images in the cache of a worker.** Workers verify registry access with the tenant Box’s own credentials or anonymous access before reusing a cached image. *Needs: nothing.*
+- [~] **K-10 Describe the portal as a tool for operators.** Updated Kontiner’s `docs/portal.md`. The portal README and GitHub description remain open. *Needs: nothing.*
 
 ## Stage 3: the first version
 

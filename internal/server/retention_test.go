@@ -124,14 +124,22 @@ func TestProjectOfADeletedTenant(t *testing.T) {
 	a.exec("DELETE FROM operations")
 	a.want(204, "platform", "DELETE", environmentsPath+"/production", "")
 	a.want(204, "platform", "DELETE", projectsPath+"/shop", "")
-	a.want(204, "platform", "DELETE", "/v1/tenants/acme", "")
+	images := func(want, b string) {
+		t.Helper()
+		if !strings.Contains(b, `"images":"`+want+`"`) {
+			t.Errorf("got %s, want %s", b, want)
+		}
+	}
+	images("deleting", a.want(202, "platform", "DELETE", "/v1/tenants/acme?deleteImages=true", ""))
 
 	a.harbor.Down(true)
 	if a.images.CleanImages(t.Context()) == nil {
 		t.Error("no error")
 	}
+	images("deleting", a.want(200, "platform", "GET", "/v1/deleted-tenants/acme", "")) // until Harbor has done it
 	a.harbor.Down(false)
 	a.cleanImages()
+	images("deleted", a.want(200, "platform", "GET", "/v1/deleted-tenants/acme", ""))
 	if p := a.harbor.Projects(); slices.Contains(p, "cargo-acme") || !slices.Contains(p, "cargo-other") {
 		t.Errorf("projects %v", p)
 	}
@@ -145,7 +153,11 @@ func TestProjectOfTheOperator(t *testing.T) {
 	a.login(nil)
 	a.cleanImages()
 	a.has(webRepository, 1, 2)
+	a.exec("INSERT INTO tenant_names (name, deleted_at) VALUES ('gone', now())")
 	a.exec("UPDATE harbor_projects SET tenant = 'gone'")
+	if b := a.want(200, "platform", "GET", "/v1/deleted-tenants/gone", ""); !strings.Contains(b, `"images":"kept"`) {
+		t.Errorf("got %s", b)
+	}
 	a.cleanImages()
 	a.has(webRepository, 1, 2)
 }

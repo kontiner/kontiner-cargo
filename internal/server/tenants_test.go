@@ -55,14 +55,30 @@ func TestFromTenantToEnvironment(t *testing.T) {
 	}
 
 	// Nothing takes its content with it.
-	for _, path := range []string{"/v1/tenants/toko", "/v1/tenants/toko/projects/shop"} {
+	for _, path := range []string{"/v1/tenants/toko?deleteImages=true", "/v1/tenants/toko/projects/shop"} {
 		wantError(t, a.call("platform", "DELETE", path, ""), http.StatusConflict, CodeNotEmpty)
 	}
 	a.want(200, owner, "GET", "/v1/tenants/toko", "") // the keys are still there
 	a.want(204, owner, "DELETE", envs+"/staging", "")
 	a.want(204, owner, "DELETE", envs+"/production", "")
 	a.want(204, owner, "DELETE", "/v1/tenants/toko/projects/shop", "")
-	a.want(204, "platform", "DELETE", "/v1/tenants/toko", "")
+	// Whoever deletes it must know that this deletes the images.
+	for _, query := range []string{"", "?deleteImages=false", "?deleteImages", "?deleteimages=true"} {
+		w := a.call("platform", "DELETE", "/v1/tenants/toko"+query, "")
+		if wantError(t, w, http.StatusBadRequest, CodeInvalidRequest); !strings.Contains(w.Body.String(), "images") {
+			t.Errorf("got %s", w.Body)
+		}
+	}
+	a.want(200, owner, "GET", "/v1/tenants/toko", "")
+	a.want(404, "platform", "GET", "/v1/deleted-tenants/toko", "") // it is not deleted
+	// This one never had an image.
+	if b := a.want(202, "platform", "DELETE", "/v1/tenants/toko?deleteImages=true", ""); !strings.Contains(b, `"name":"toko"`) || !strings.Contains(b, `"images":"deleted"`) {
+		t.Errorf("got %s", b)
+	}
+	a.want(200, "platform", "GET", "/v1/deleted-tenants/toko", "")
+	a.want(404, "platform", "GET", "/v1/deleted-tenants/never", "")
+	a.want(404, "platform", "GET", "/v1/deleted-tenants/A_B", "")
+	a.want(403, "owner", "GET", "/v1/deleted-tenants/toko", "")
 
 	a.want(401, owner, "GET", "/v1/tenants/toko", "")
 	a.want(404, "platform", "GET", "/v1/tenants/toko", "")
@@ -214,13 +230,13 @@ func TestDeleteWhileCreating(t *testing.T) {
 		a.want(201, "platform", "POST", "/v1/tenants", `{"name":"`+name+`"}`)
 		var wg sync.WaitGroup
 		var del, project, key int
-		wg.Go(func() { del = a.call("platform", "DELETE", path, "").Code })
+		wg.Go(func() { del = a.call("platform", "DELETE", path+"?deleteImages=true", "").Code })
 		wg.Go(func() { project = a.call("platform", "POST", path+"/projects", `{"name":"p"}`).Code })
 		wg.Go(func() { key = a.call("platform", "POST", path+"/keys", `{"name":"k","role":"owner"}`).Code })
 		wg.Wait()
 		gone := a.call("platform", "GET", path, "").Code == http.StatusNotFound
 		switch {
-		case del == 204 && gone && project == 404 && (key == 404 || key == 201):
+		case del == 202 && gone && project == 404 && (key == 404 || key == 201):
 		case del == 409 && !gone && (project == 201 || key == 201):
 		default:
 			t.Errorf("delete %d, project %d, key %d, gone %v", del, project, key, gone)

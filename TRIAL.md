@@ -278,10 +278,12 @@ It must be an error that says what to do. Then `api GET $A/docker/repository` mu
 ```sh
 api DELETE $A/docker; api DELETE $A/railpack                    # 202
 api GET $A                                                      # repeat until it is empty
-api DELETE $E; api DELETE $T/projects/shop; api DELETE $T       # 204 each
+api DELETE $E; api DELETE $T/projects/shop                      # 204 each
+api DELETE "$T?deleteImages=true"                               # 202, "images":"deleting"
+api GET /v1/deleted-tenants/trial                               # "images":"deleted" within two minutes
 ```
 
-Within two minutes the project `cargo-trial` must be gone from Harbor. The workflows must be gone from the two repositories.
+Then the project `cargo-trial` must be gone from Harbor. The workflows must be gone from the two repositories.
 
 Not tried here: that images are deleted after 24 hours, and that the accounts to pull are replaced after 30 days. For the first, leave everything on for two days before check 9, with more than six builds of `docker`, and look at Harbor again.
 
