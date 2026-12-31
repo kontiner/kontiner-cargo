@@ -17,10 +17,13 @@ const (
 	// The Idempotency-Key belongs to another request.
 	CodeIdempotencyKeyReused = "idempotency_key_reused"
 	// The request was done before, and its answer cannot be given again.
-	CodeAlreadyDone         = "already_done"
-	CodeBeingDeleted        = "being_deleted"
-	CodeKontinerUnavailable = "kontiner_unavailable"
-	CodeInternal            = "internal"
+	CodeAlreadyDone           = "already_done"
+	CodeBeingDeleted          = "being_deleted"
+	CodeKontinerUnavailable   = "kontiner_unavailable"
+	CodeNoLogHistory          = "no_log_history"
+	CodeLogHistoryUnavailable = "log_history_unavailable"
+	CodeTooManyStreams        = "too_many_streams"
+	CodeInternal              = "internal"
 )
 
 type errorBody struct {

@@ -108,6 +108,13 @@ func checkDescribed(t *testing.T, r *http.Request, body string, w *httptest.Resp
 	}
 }
 
+func init() {
+	openapi3filter.RegisterBodyDecoder("text/event-stream", func(body io.Reader, _ http.Header, _ *openapi3.SchemaRef, _ openapi3filter.EncodingFn) (any, error) {
+		b, err := io.ReadAll(body)
+		return string(b), err
+	})
+}
+
 func TestEveryRouteIsDescribed(t *testing.T) {
 	d := describe()
 	if d.err != nil {
@@ -118,7 +125,7 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 		for method, op := range item.Operations() {
 			pattern := method + " " + path
 			described = append(described, pattern)
-			action, ok := New(slog.New(slog.DiscardHandler), nil, nil).routes[pattern]
+			action, ok := New(slog.New(slog.DiscardHandler), nil, nil, nil).routes[pattern]
 			if !ok {
 				t.Errorf("%s is described, but does not exist", pattern)
 				continue
@@ -139,7 +146,7 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 			}
 		}
 	}
-	for pattern := range New(slog.New(slog.DiscardHandler), nil, nil).routes {
+	for pattern := range New(slog.New(slog.DiscardHandler), nil, nil, nil).routes {
 		if !slices.Contains(described, pattern) {
 			t.Errorf("%s is not described", pattern)
 		}
@@ -149,7 +156,8 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 // The codes are part of the API, so each one is explained.
 func TestEveryErrorCodeIsDescribed(t *testing.T) {
 	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeAlreadyExists, CodeNotEmpty,
-		CodeIdempotencyKeyReused, CodeAlreadyDone, CodeBeingDeleted, CodeKontinerUnavailable, CodeInternal} {
+		CodeIdempotencyKeyReused, CodeAlreadyDone, CodeBeingDeleted, CodeKontinerUnavailable, CodeNoLogHistory,
+		CodeLogHistoryUnavailable, CodeTooManyStreams, CodeInternal} {
 		if !bytes.Contains(openAPI, []byte("- `"+code+"` (")) {
 			t.Errorf("%s is not described", code)
 		}

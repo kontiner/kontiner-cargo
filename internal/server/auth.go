@@ -16,6 +16,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
@@ -160,6 +161,13 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
 	case errors.Is(err, application.ErrDeleting):
 		writeError(w, http.StatusConflict, CodeBeingDeleted, "This application is being deleted.")
+	case errors.Is(err, errTooManyStreams):
+		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "This tenant has too many open log streams. Close one first.")
+	case errors.Is(err, errNoHistory):
+		writeError(w, http.StatusNotImplemented, CodeNoLogHistory, "This cluster keeps no older logs. Only recent ones can be read.")
+	case errors.Is(err, logs.ErrHistory):
+		s.log.Error("cannot read older logs", "requestId", w.Header().Get(requestIDHeader), "error", err)
+		writeError(w, http.StatusServiceUnavailable, CodeLogHistoryUnavailable, "Older logs cannot be read now. Try again later.")
 	case unavailable(err):
 		s.log.Error("Kontiner did not answer as expected", "requestId", w.Header().Get(requestIDHeader), "error", err)
 		writeError(w, http.StatusServiceUnavailable, CodeKontinerUnavailable, "The cluster cannot be reached now. Try again later.")

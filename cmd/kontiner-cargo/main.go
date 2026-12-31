@@ -14,6 +14,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/server"
 )
@@ -59,6 +60,11 @@ func run() error {
 		handlers = application.Handlers(db, log, cluster)
 	}
 
+	var history *logs.History
+	if cfg.LokiURL != "" {
+		history = logs.NewHistory(cfg.LokiURL)
+	}
+
 	l, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
@@ -67,7 +73,7 @@ func run() error {
 	worker := operation.NewWorker(db, log, handlers)
 	worked := make(chan struct{})
 	go func() { defer close(worked); worker.Run(ctx) }()
-	err = server.New(log, db, cluster).Serve(ctx, l, cfg.StopTimeout)
+	err = server.New(log, db, cluster, history).Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
 	<-worked
 	return err

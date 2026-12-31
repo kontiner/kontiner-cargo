@@ -183,6 +183,12 @@ func Get(ctx context.Context, db database.DB, e Environment, name string) (Appli
 	return a, a.addCurrent(ctx, db)
 }
 
+// Box returns the name of the Box of an application in Kontiner.
+func Box(ctx context.Context, db database.DB, e Environment, name string) (string, error) {
+	a, err := find(ctx, db, e, name, "")
+	return a.box, err
+}
+
 func find(ctx context.Context, db database.DB, e Environment, name, lock string) (Application, error) {
 	if !e.valid() || !input.ValidName(name) {
 		return Application{}, store.ErrNotFound

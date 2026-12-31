@@ -28,12 +28,13 @@ func TestSettings(t *testing.T) {
 		"KONTINER_CARGO_LOG_LEVEL":      "debug",
 		"KONTINER_CARGO_KONTINER_URL":   "https://k:6443",
 		"KONTINER_CARGO_KONTINER_CERTS": "/certs",
+		"KONTINER_CARGO_LOKI_URL":       "http://10.0.0.5:30310",
 		"KONTINER_CARGO_STOP_TIMEOUT":   "5s",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs",
+	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs", LokiURL: "http://10.0.0.5:30310",
 		LogLevel: slog.LevelDebug, StopTimeout: 5 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
@@ -65,6 +66,17 @@ func TestKontinerNeedsBothSettings(t *testing.T) {
 		_, err := Load(env(map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x", names[0]: "x"}))
 		if err == nil || !strings.HasPrefix(err.Error(), names[1]+":") {
 			t.Errorf("only %s: got %v", names[0], err)
+		}
+	}
+}
+
+func TestWrongLokiURL(t *testing.T) {
+	for _, v := range []string{"10.0.0.5:30310", "ftp://loki", "http://", "http://user:hunter2@loki", "http://loki?hunter2", ":hunter2"} {
+		_, err := Load(func(name string) string {
+			return map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x", "KONTINER_CARGO_LOKI_URL": v}[name]
+		})
+		if err == nil || !strings.Contains(err.Error(), "KONTINER_CARGO_LOKI_URL") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v", v, err)
 		}
 	}
 }
