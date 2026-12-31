@@ -77,7 +77,7 @@ jobs:
           digest=$(jq '{digest: ."containerimage.digest"}' "$RUNNER_TEMP/image.json")
           # Once more after a pause: to send it twice deploys it once.
           answer=$(cargo deploy "$digest" || { sleep 20; cargo deploy "$digest"; })
-          jq -r 'if .deployment then "::notice::Kontiner Cargo deploys this as \(.deployment.id)." else "::notice::This is not deployed, because automatic deploys are off." end' <<<"$answer"
+          jq -r 'if .deployment then "::notice::Kontiner Cargo deploys this as \(.deployment.id)." else "::notice::This is not deployed. \(.notDeployed)" end' <<<"$answer"
 
       - name: Give the permission back
         if: always() && steps.push.outputs.username != ''

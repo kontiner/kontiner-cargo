@@ -112,16 +112,16 @@ func TestAutomaticDeploysAreOff(t *testing.T) {
 	a := newRegistryAPI(t)
 	a.want(200, "owner", "PUT", appsPath+"/web/automatic-deploys", `{"enabled":false}`)
 	w := a.finish(nil) // the webhook did not come
-	if w.Code != 200 || strings.Contains(w.Body.String(), "deployment") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"deployment"`) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 	b := a.builds()
-	if len(b) != 1 || b[0].State != build.Running || b[0].Image == "" || b[0].Deployment != nil || !strings.HasSuffix(b[0].URL, "/siti/shop/actions/runs/100") {
+	if len(b) != 1 || b[0].State != build.Running || b[0].Image == "" || b[0].Deployment != nil || b[0].NotDeployed != "Automatic deploys were off." || !strings.HasSuffix(b[0].URL, "/siti/shop/actions/runs/100") {
 		t.Fatalf("got %+v", b)
 	}
 	// To send it again deploys nothing either, also if they are on now.
 	a.want(200, "owner", "PUT", appsPath+"/web/automatic-deploys", `{"enabled":true}`)
-	if w := a.finish(nil); w.Code != 200 || strings.Contains(w.Body.String(), "deployment") {
+	if w := a.finish(nil); w.Code != 200 || strings.Contains(w.Body.String(), `"deployment"`) {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	a.want(202, "owner", "POST", deploymentsPath, `{"image":"`+b[0].Image+`"}`) // by hand
@@ -216,4 +216,33 @@ func TestLostWebhooks(t *testing.T) {
 	a.exec("UPDATE builds SET heard_at = now() - interval '11 minutes'")
 	check()
 	states(build.Succeeded, build.Failed, build.Failed, build.Failed)
+}
+
+func TestOnlyTheNewestCommitDeploysItself(t *testing.T) {
+	a := newRegistryAPI(t)
+	for run, head := range map[string]string{"1": strings.Repeat("d", 40), "2": ""} { // "" is a branch that is gone
+		a.gh.SetHead(head)
+		if w := a.finish(map[string]any{"run_id": run}); w.Code != 200 || strings.Contains(w.Body.String(), `"deployment"`) || !strings.Contains(w.Body.String(), "not the newest") {
+			t.Errorf("head %q: got %d %s", head, w.Code, w.Body)
+		}
+	}
+	if b := a.builds(); len(b) != 2 || b[0].Image == "" || !strings.Contains(b[0].NotDeployed, "not the newest") {
+		t.Errorf("got %+v", b)
+	}
+	if b := a.want(200, "owner", "GET", deploymentsPath, ""); strings.Contains(b, `"id"`) {
+		t.Errorf("got %s", b)
+	}
+	// Without a commit in the token nothing is certain.
+	a.gh.SetHead("")
+	if w := a.finish(map[string]any{"run_id": "3", "workflow_sha": ""}); strings.Contains(w.Body.String(), `"deployment"`) {
+		t.Errorf("got %s", w.Body)
+	}
+	// It is the newest again, but only a new attempt asks again.
+	a.gh.SetHead(strings.Repeat("c", 40))
+	if w := a.finish(map[string]any{"run_id": "1", "run_attempt": "2"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"deployment"`) || strings.Contains(w.Body.String(), "notDeployed") {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if b := a.builds(); b[1].Attempt != 2 || b[1].Deployment == nil || b[1].NotDeployed != "" {
+		t.Errorf("got %+v", b)
+	}
 }

@@ -603,7 +603,7 @@ paths:
       tags: [Applications]
       summary: Build an application from a repository on GitHub
       description: |
-        Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off.
+        Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off or the branch has a newer commit by then.
 
         If the application had another repository or branch, the workflow there is deleted. Send this again to write the newest workflow.
       x-roles: [platform, owner]
@@ -1979,9 +1979,12 @@ components:
           type: string
           format: date-time
         deployment:
-          description: The deployment that this build started. Missing if automatic deploys were off when it pushed its image. Then deploy `image` to use it.
+          description: The deployment that this build started
           allOf:
             - $ref: "#/components/schemas/Deployment"
+        notDeployed:
+          type: string
+          description: Why it did not deploy its image. Automatic deploys were off, or the branch had a newer commit. Deploy `image` to use it.
     ApplicationStatus:
       type: object
       required: [ready, instances]

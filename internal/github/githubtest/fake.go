@@ -60,6 +60,7 @@ type Fake struct {
 	protected     bool
 	readOnly      bool
 	runs          map[int64]map[string]any
+	head          string
 }
 
 // The key takes a while to make, so all tests share it.
@@ -87,7 +88,7 @@ func New(t *testing.T) *Fake {
 	if err := os.WriteFile(file, pemKey, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}, files: map[string]string{}, runs: map[int64]map[string]any{}}
+	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}, files: map[string]string{}, runs: map[int64]map[string]any{}, head: strings.Repeat("c", 40)}
 	if f.App, err = github.New(github.Settings{Name: "cargo-test", ClientID: clientID, ClientSecret: clientSecret, PrivateKeyFile: file, WebhookSecret: webhookSecret}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +105,7 @@ func New(t *testing.T) *Fake {
 	mux.HandleFunc("GET /repos/{owner}/{repo}", f.repository)
 	mux.HandleFunc("/repos/{owner}/{repo}/contents/{path...}", f.contents)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run}", f.run)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/git/ref/heads/main", f.ref)
 	mux.HandleFunc("GET /actions/.well-known/jwks", f.jwks)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -296,7 +298,7 @@ func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 		}
 		token += fmt.Sprintf("_%d", in.Repositories[0])
 	}
-	if in.Permissions["actions"] == "read" && len(in.Repositories) == 1 {
+	if (in.Permissions["actions"] == "read" || in.Permissions["contents"] == "read") && len(in.Repositories) == 1 {
 		token += fmt.Sprintf("_%d", in.Repositories[0])
 	}
 	reply(w, 201, map[string]string{"token": token})

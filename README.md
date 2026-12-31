@@ -96,7 +96,7 @@ This was not tried with a real Harbor yet, only with a copy that has the rules o
 
 ### Builds from GitHub
 
-`PUT …/applications/{application}/repository` commits the workflow `.github/workflows/kontiner-cargo.PROJECT.ENVIRONMENT.APPLICATION.yml` to a branch. Every push to the branch then builds an image for `linux/amd64` on GitHub's runners, with the `Dockerfile` or with [Railpack](https://railpack.com), and pushes it as `PROJECT/ENVIRONMENT/APPLICATION:COMMIT`. Only the connected branch may push. The workflow then sends the digest to `/github/deploy`, which deploys it unless automatic deploys are off. `GET …/applications/{application}/builds` shows the builds and what became of them.
+`PUT …/applications/{application}/repository` commits the workflow `.github/workflows/kontiner-cargo.PROJECT.ENVIRONMENT.APPLICATION.yml` to a branch. Every push to the branch then builds an image for `linux/amd64` on GitHub's runners, with the `Dockerfile` or with [Railpack](https://railpack.com), and pushes it as `PROJECT/ENVIRONMENT/APPLICATION:COMMIT`. Only the connected branch may push. The workflow then sends the digest to `/github/deploy`, which deploys it unless automatic deploys are off or the branch has a newer commit. So to start an old run again does not bring back its commit: deploy or roll back to that. `GET …/applications/{application}/builds` shows the builds and what became of them.
 
 - The rules of the branch must let the App commit to it.
 - The versions of Railpack and `actions/checkout` are fixed in the workflow. After an update of Kontiner Cargo, send the same `PUT` again to get the new ones.
