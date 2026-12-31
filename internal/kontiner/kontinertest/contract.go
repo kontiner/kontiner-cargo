@@ -3,6 +3,7 @@ package kontinertest
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func Contract(t *testing.T, c interface {
 	OperationResult(context.Context, string) (*sdk.Result, error)
 	GetBox(context.Context, string) (*sdk.Box, error)
 	DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk.Result, error)
+	PutSecret(context.Context, string, string, sdk.SecretUpdate) (sdk.SecretMetadata, error)
+	ListSecrets(context.Context, string) ([]sdk.SecretMetadata, error)
+	DeleteSecret(context.Context, string, string) error
 }, name, image string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -78,6 +82,30 @@ spec:
 	_, err = c.Apply(ctx, []byte("kind: Nothing\n"), sdk.ApplyOptions{})
 	wantErr("apply nonsense", err, sdk.ErrInvalid)
 
+	secrets := func(want ...string) {
+		t.Helper()
+		list, err := c.ListSecrets(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range list {
+			got = append(got, s.Name+"="+strings.Join(s.Keys, ","))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("Secrets: got %v, want %v", got, want)
+		}
+	}
+	secrets()
+	for _, s := range []string{"b", "a"} { // before the Box exists
+		if _, err := c.PutSecret(ctx, name, s, sdk.SecretUpdate{Values: map[string][]byte{"KEY": []byte("value")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secrets("a=KEY", "b=KEY")
+	_, err = c.PutSecret(ctx, name, "c", sdk.SecretUpdate{})
+	wantErr("a Secret without values", err, sdk.ErrInvalid)
+
 	first := apply("1", "a", sdk.ApplyOptions{IfNew: true})
 	if first.OperationID == "" || first.Box != name || first.Revision < 1 || !first.Changed {
 		t.Fatalf("first apply: %+v", first)
@@ -129,6 +157,14 @@ spec:
 	if again := del("g"); again.OperationID != gone.OperationID {
 		t.Fatalf("the same key made another delete: %+v", again)
 	}
+
+	secrets("a=KEY", "b=KEY") // they stay
+	for _, s := range []string{"a", "b", "missing"} {
+		if err := c.DeleteSecret(ctx, name, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secrets()
 
 	back := apply("1", "h", sdk.ApplyOptions{IfNew: true})
 	if back.Revision != second.Revision+1 {

@@ -1,0 +1,269 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/store"
+)
+
+// Variable is an environment variable of an application.
+type Variable struct {
+	Name   string `json:"name"`
+	Secret bool   `json:"secret"`
+	// Value is missing for a secret: nobody can read it again.
+	Value     *string   `json:"value,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	ref  string // the Secret in Kontiner
+	size int
+}
+
+// SetVariable is a new value for a variable.
+type SetVariable struct {
+	Name  string  `json:"name"`
+	Value *string `json:"value"`
+	// Secret can be left out for a variable that exists, which stays what it is.
+	Secret *bool `json:"secret"`
+}
+
+const (
+	maxVariables = 100
+	// Each secret is a Secret of its own, and Kontiner allows 64.
+	maxSecrets = 50
+	// Kontiner's limit for the variables in a manifest. PORT is one too.
+	maxVariableBytes = 60 << 10
+)
+
+var variableRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+// Variables returns the variables of an application, by name.
+func Variables(ctx context.Context, db database.DB, e Environment, name string) ([]Variable, error) {
+	a, err := find(ctx, db, e, name, "")
+	if err != nil {
+		return nil, err
+	}
+	return variables(ctx, db, a.box)
+}
+
+func variables(ctx context.Context, db database.DB, box string) ([]Variable, error) {
+	rows, err := db.Query(ctx, `SELECT name, value, coalesce(secret, ''), size, updated_at FROM variables WHERE box = $1 ORDER BY name COLLATE "C"`, box)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Variable, error) {
+		var v Variable
+		err := row.Scan(&v.Name, &v.Value, &v.ref, &v.size, &v.UpdatedAt)
+		v.Secret = v.ref != ""
+		return v, err
+	})
+}
+
+// ChangeVariables sets and removes variables. If that changes something, it
+// deploys the image of the last deployment with them; before the first
+// deployment there is none, and the first will use them.
+//
+// A secret value goes to Kontiner before the end of the transaction, always as
+// a new Secret. So nothing that runs changes, a rollout that fails goes back to
+// the old value, and if the transaction fails the Secret is just not used.
+func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e Environment, name string, set []SetVariable, remove []string) ([]Variable, *Deployment, error) {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, err := variables(ctx, tx, a.box)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := map[string]Variable{}
+	for _, v := range list {
+		now[v.Name] = v
+	}
+	set, err = checkChange(now, set, remove)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(set)+len(remove) == 0 {
+		return list, nil, nil
+	}
+
+	if _, err := tx.Exec(ctx, "DELETE FROM variables WHERE box = $1 AND name = ANY ($2)", a.box, remove); err != nil {
+		return nil, nil, err
+	}
+	for _, v := range set {
+		value, secret := v.Value, (*string)(nil)
+		if *v.Secret {
+			ref := "var-" + strings.ToLower(rand.Text())
+			if _, err := cluster.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{v.Name: []byte(*v.Value)}}); err != nil {
+				return nil, nil, err
+			}
+			value, secret = nil, &ref
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO variables (box, name, value, secret, size) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (box, name) DO UPDATE SET value = $3, secret = $4, size = $5, updated_at = now()`,
+			a.box, v.Name, value, secret, len(*v.Value)); err != nil {
+			return nil, nil, err
+		}
+	}
+	if list, err = variables(ctx, tx, a.box); err != nil {
+		return nil, nil, err
+	}
+	image, err := lastImage(ctx, tx, a)
+	if err != nil || image == "" {
+		return list, nil, err
+	}
+	d, err := deploy(ctx, tx, e, a, image)
+	return list, &d, err
+}
+
+// checkChange returns what of set is new, with Secret filled in. The errors
+// name variables, and never show a value.
+func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([]SetVariable, error) {
+	var problems []error
+	problem := func(format string, args ...any) {
+		problems = append(problems, input.Error(fmt.Sprintf(format, args...)))
+	}
+
+	after := map[string]Variable{}
+	for name, v := range now {
+		after[name] = v
+	}
+	seen := map[string]bool{}
+	once := func(name string) {
+		if seen[name] {
+			problem("%s is in the request twice", name)
+		}
+		seen[name] = true
+	}
+	for i, name := range remove {
+		if _, ok := now[name]; !ok {
+			if variableRE.MatchString(name) {
+				problem("%s cannot be removed: there is no such variable", name)
+			} else {
+				problem("remove[%d] is not the name of a variable", i)
+			}
+			continue
+		}
+		once(name)
+		delete(after, name)
+	}
+	var changed []SetVariable
+	for i, v := range set {
+		old, exists := now[v.Name]
+		if v.Secret == nil && exists {
+			v.Secret = &old.Secret
+		}
+		switch {
+		case !variableRE.MatchString(v.Name):
+			// It is not shown: it can be a value in the wrong place.
+			problem("the name of set[%d] must have at most 128 letters, digits, and _, and not start with a digit", i)
+			continue
+		case v.Name == "PORT":
+			problem("PORT is the port in the settings of the application, and cannot be set here")
+		case v.Value == nil:
+			problem("%s has no value", v.Name)
+			continue
+		case strings.ContainsRune(*v.Value, 0):
+			problem("the value of %s has a zero byte", v.Name)
+		case v.Secret == nil:
+			problem("%s is new: say with secret whether it is one, true or false", v.Name)
+			continue
+		}
+		once(v.Name)
+		after[v.Name] = Variable{Secret: *v.Secret, size: len(*v.Value)}
+		// Whether a secret is the same as before is not known.
+		if !exists || *v.Secret || old.Secret || *old.Value != *v.Value {
+			changed = append(changed, v)
+		}
+	}
+	secrets, size := 0, 0
+	for name, v := range after {
+		size += len(name) + v.size
+		if v.Secret {
+			secrets++
+		}
+	}
+	if len(after) > maxVariables {
+		problem("an application can have %d variables, and this makes %d", maxVariables, len(after))
+	}
+	if secrets > maxSecrets {
+		problem("an application can have %d secret variables, and this makes %d", maxSecrets, secrets)
+	}
+	if size > maxVariableBytes {
+		problem("the variables of an application can have %d bytes together, and this makes %d", maxVariableBytes, size)
+	}
+	return changed, errors.Join(problems...)
+}
+
+// clean deletes the Secrets of a Box that nothing uses any more, after a
+// deployment succeeded: old values, and those of requests that failed.
+func (h handler) clean(ctx context.Context, deployment string) error {
+	return pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+		var box string
+		var seq int64
+		if err := tx.QueryRow(ctx, "SELECT box, seq FROM deployments WHERE id = $1", deployment).Scan(&box, &seq); err != nil {
+			return err
+		}
+		// ChangeVariables locks this too, so there is no Secret now that is
+		// about to be used.
+		if _, err := tx.Exec(ctx, "SELECT FROM applications WHERE box = $1 FOR NO KEY UPDATE", box); err != nil {
+			return err
+		}
+		used := map[string]bool{}
+		now, err := variables(ctx, tx, box)
+		if err != nil {
+			return err
+		}
+		for _, v := range now {
+			used[v.ref] = true
+		}
+		// This deployment runs, and later ones wait.
+		manifests, err := store.Many[struct{ Manifest string }](ctx, tx, "SELECT manifest FROM deployments WHERE box = $1 AND seq >= $2", box, seq)
+		if err != nil {
+			return err
+		}
+		secrets, err := h.cluster.ListSecrets(ctx, box)
+		if err != nil {
+			return err
+		}
+		for _, s := range secrets {
+			inUse := used[s.Name]
+			for _, m := range manifests {
+				inUse = inUse || strings.Contains(m.Manifest, s.Name)
+			}
+			if !inUse {
+				if err := h.cluster.DeleteSecret(ctx, box, s.Name); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// deleteSecrets deletes all Secrets of a Box. Kontiner keeps them when it
+// deletes the Box.
+func (h handler) deleteSecrets(ctx context.Context, box string) error {
+	secrets, err := h.cluster.ListSecrets(ctx, box)
+	if err != nil {
+		return err
+	}
+	for _, s := range secrets {
+		if err := h.cluster.DeleteSecret(ctx, box, s.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}

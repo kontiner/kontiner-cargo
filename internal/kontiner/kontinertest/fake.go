@@ -28,7 +28,8 @@ type Fake struct {
 	boxes      map[string]*box
 	revisions  map[string]int64 // the last of each Box, also after a delete
 	operations map[string]*request
-	keys       map[string]*request // by idempotency key
+	keys       map[string]*request                     // by idempotency key
+	secrets    map[string]map[string]map[string][]byte // by Box and name
 }
 
 type box struct {
@@ -43,7 +44,8 @@ type request struct {
 
 // New returns an empty cluster, in which every operation succeeds at once.
 func New() *Fake {
-	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{}}
+	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
+		secrets: map[string]map[string]map[string][]byte{}}
 }
 
 // Hold makes new operations run until Finish ends them.
@@ -249,4 +251,53 @@ func (f *Fake) DeleteBox(_ context.Context, name string, o sdk.ActionOptions) (*
 	}
 	out := r.result
 	return &out, nil
+}
+
+// PutSecret is part of kontiner.Cluster. It starts no rollout.
+func (f *Fake) PutSecret(_ context.Context, box, name string, u sdk.SecretUpdate) (sdk.SecretMetadata, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return sdk.SecretMetadata{}, f.err
+	}
+	if len(u.Values) == 0 {
+		return sdk.SecretMetadata{}, apiError(http.StatusBadRequest, "invalid", "invalid Secret keys or source version")
+	}
+	if f.secrets[box] == nil {
+		f.secrets[box] = map[string]map[string][]byte{}
+	}
+	f.secrets[box][name] = maps.Clone(u.Values)
+	return sdk.SecretMetadata{Name: name, Keys: slices.Sorted(maps.Keys(u.Values))}, nil
+}
+
+// ListSecrets is part of kontiner.Cluster.
+func (f *Fake) ListSecrets(_ context.Context, box string) ([]sdk.SecretMetadata, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	var list []sdk.SecretMetadata
+	for _, name := range slices.Sorted(maps.Keys(f.secrets[box])) {
+		list = append(list, sdk.SecretMetadata{Name: name, Keys: slices.Sorted(maps.Keys(f.secrets[box][name]))})
+	}
+	return list, nil
+}
+
+// DeleteSecret is part of kontiner.Cluster.
+func (f *Fake) DeleteSecret(_ context.Context, box, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	delete(f.secrets[box], name)
+	return nil
+}
+
+// Secret returns the values of a Secret, or nil if there is none.
+func (f *Fake) Secret(box, name string) map[string][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.secrets[box][name])
 }

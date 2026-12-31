@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -38,27 +39,28 @@ type rollout struct {
 const pause = 2 * time.Second
 
 // Handlers does the work of applications.
-func Handlers(db *pgxpool.Pool, cluster kontiner.Cluster) map[string]operation.Handler {
-	return handlers(db, cluster, pause)
+func Handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster) map[string]operation.Handler {
+	return handlers(db, log, cluster, pause)
 }
 
-func handlers(db *pgxpool.Pool, cluster kontiner.Cluster, pause time.Duration) map[string]operation.Handler {
-	h := handler{db, cluster, pause}
+func handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, pause time.Duration) map[string]operation.Handler {
+	h := handler{db, log, cluster, pause}
 	return map[string]operation.Handler{deployKind: h.deploy, deleteKind: h.delete}
 }
 
 type handler struct {
 	db      *pgxpool.Pool
+	log     *slog.Logger
 	cluster kontiner.Cluster
 	pause   time.Duration
 }
 
 func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.Step, error) {
+	var in deployInput
+	if err := json.Unmarshal(op.Input, &in); err != nil {
+		return operation.Step{}, err
+	}
 	if op.Progress == nil {
-		var in deployInput
-		if err := json.Unmarshal(op.Input, &in); err != nil {
-			return operation.Step{}, err
-		}
 		var manifest string
 		if err := h.db.QueryRow(ctx, "SELECT manifest FROM deployments WHERE id = $1", in.Deployment).Scan(&manifest); err != nil {
 			return operation.Step{}, err
@@ -78,6 +80,10 @@ func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.
 	}
 	switch r.Phase {
 	case sdk.PhaseSucceeded:
+		// The next deployment tries it again, so this one did not fail.
+		if err := h.clean(ctx, in.Deployment); err != nil {
+			h.log.Warn("cannot delete unused Secrets", "operation", op.ID, "error", err)
+		}
 		return operation.Done(), nil
 	case sdk.PhaseFailed:
 		return operation.Fail("The rollout failed: " + r.Reason), nil
@@ -95,7 +101,7 @@ func (h handler) delete(ctx context.Context, op operation.Operation) (operation.
 	if op.Progress == nil {
 		r, err := h.cluster.DeleteBox(ctx, in.Box, sdk.ActionOptions{IdempotencyKey: op.ID})
 		if errors.Is(err, sdk.ErrNotFound) { // it was never deployed
-			return operation.Done(), h.forget(ctx, in.Box)
+			return h.forget(ctx, in.Box)
 		}
 		if err != nil {
 			return operation.Step{}, err
@@ -114,7 +120,7 @@ func (h handler) delete(ctx context.Context, op operation.Operation) (operation.
 		// thinks it is gone while it can still run.
 		return operation.Step{}, errors.New("delete of Box " + in.Box + ": " + r.Phase + ": " + r.Reason)
 	}
-	return operation.Done(), h.forget(ctx, in.Box)
+	return h.forget(ctx, in.Box)
 }
 
 func (h handler) look(ctx context.Context, op operation.Operation) (*sdk.Result, error) {
@@ -125,9 +131,12 @@ func (h handler) look(ctx context.Context, op operation.Operation) (*sdk.Result,
 	return h.cluster.OperationResult(ctx, p.Operation)
 }
 
-// forget removes an application whose Box is gone.
-func (h handler) forget(ctx context.Context, box string) error {
-	return pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+// forget removes an application whose Box is gone, and ends the operation.
+func (h handler) forget(ctx context.Context, box string) (operation.Step, error) {
+	if err := h.deleteSecrets(ctx, box); err != nil {
+		return operation.Step{}, err
+	}
+	return operation.Done(), pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM deployments WHERE box = $1", box); err != nil {
 			return err
 		}
