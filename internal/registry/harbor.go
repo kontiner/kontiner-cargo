@@ -171,8 +171,16 @@ func (r *Registry) call(ctx context.Context, method, path string, in, out any, e
 
 // makeProject makes the project of a tenant, if there is none. Nobody can read
 // it without signing in. It gets the quota that Harbor gives new projects.
-func (r *Registry) makeProject(ctx context.Context, name string) error {
-	_, err := r.call(ctx, http.MethodPost, "/projects", map[string]any{"project_name": name, "metadata": map[string]string{"public": "false"}}, nil, http.StatusConflict)
+func (r *Registry) makeProject(ctx context.Context, tenant string) error {
+	name := Project(tenant)
+	if _, err := r.db.Exec(ctx, "INSERT INTO harbor_projects (name, tenant) VALUES ($1, $2) ON CONFLICT DO NOTHING", name, tenant); err != nil {
+		return err
+	}
+	status, err := r.call(ctx, http.MethodPost, "/projects", map[string]any{"project_name": name, "metadata": map[string]string{"public": "false"}}, nil, http.StatusConflict)
+	if err != nil || status == http.StatusConflict {
+		return err
+	}
+	_, err = r.db.Exec(context.WithoutCancel(ctx), "UPDATE harbor_projects SET made = true WHERE name = $1", name)
 	return err
 }
 

@@ -36,6 +36,7 @@ type Fake struct {
 	robots   map[int64]Robot
 	last     int64
 	down     bool
+	images   map[string][]artifact // by project/repository
 	quota    int64
 	// Made, if set, is called after a robot was made, before the answer.
 	Made func()
@@ -46,10 +47,15 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
 
 // New starts a Harbor.
 func New(t *testing.T) *Fake {
-	f := &Fake{robots: map[int64]Robot{}, quota: 5 << 30}
+	f := &Fake{robots: map[int64]Robot{}, images: map[string][]artifact{}, quota: 5 << 30}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v2.0/projects", f.project)
 	mux.HandleFunc("GET /api/v2.0/projects/{name}/summary", f.summary)
+	mux.HandleFunc("DELETE /api/v2.0/projects/{name}", f.deleteProject)
+	mux.HandleFunc("GET /api/v2.0/projects/{name}/repositories", f.repositories)
+	mux.HandleFunc("DELETE /api/v2.0/projects/{name}/repositories/{repository}", f.deleteRepository)
+	mux.HandleFunc("GET /api/v2.0/projects/{name}/repositories/{repository}/artifacts", f.artifacts)
+	mux.HandleFunc("DELETE /api/v2.0/projects/{name}/repositories/{repository}/artifacts/{digest}", f.deleteArtifact)
 	mux.HandleFunc("POST /api/v2.0/robots", f.robot)
 	mux.HandleFunc("DELETE /api/v2.0/robots/{id}", f.remove)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
