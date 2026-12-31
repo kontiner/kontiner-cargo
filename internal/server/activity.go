@@ -6,6 +6,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/activity"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/input"
 )
 
 func (s *Server) activityRoutes() {
@@ -52,7 +53,7 @@ func queryInt(r *http.Request, name string, without, most int64) (int64, error) 
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 1 || n > most {
-		return 0, auth.InputError(name + " must be a number from 1 to " + strconv.FormatInt(most, 10))
+		return 0, input.Error(name + " must be a number from 1 to " + strconv.FormatInt(most, 10))
 	}
 	return n, nil
 }

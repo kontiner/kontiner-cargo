@@ -32,7 +32,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Recommend a configurable 90-day window for incident investigations, with daily cleanup and opaque user IDs where possible. This is a proposed product default. [UU PDP](https://jdih.komdigi.go.id/produk_hukum/view/id/832/t/crc32/) is not the basis for the 90-day figure.
     - **Open, for the project owner:** confirm applicable retention obligations and holds before enabling deletion or collecting customer data.
 - [x] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
-- [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. The name of a deleted tenant is not used again, because the activity log finds entries by it. *Needs: CARGO-3, CARGO-4, CARGO-5.*
+- [x] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. The name of a deleted tenant is not used again, because the activity log finds entries by it. *Needs: CARGO-3, CARGO-4, CARGO-5.*
 
 ### Deploy
 

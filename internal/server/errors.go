@@ -12,6 +12,8 @@ const (
 	CodeInvalidRequest   = "invalid_request"
 	CodeUnauthorized     = "unauthorized"
 	CodeForbidden        = "forbidden"
+	CodeAlreadyExists    = "already_exists"
+	CodeNotEmpty         = "not_empty"
 	CodeInternal         = "internal"
 )
 

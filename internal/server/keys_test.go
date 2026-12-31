@@ -16,6 +16,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
 // api is a server with the tenants acme and other, and a key of each role.
@@ -34,8 +35,10 @@ func newAPI(t *testing.T) *api {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if _, err := db.Exec(ctx, "INSERT INTO tenants (name) VALUES ('acme'), ('other')"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"acme", "other"} {
+		if _, err := tenant.Create(ctx, db, name, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	keys := auth.NewKeys(db)
 	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}}

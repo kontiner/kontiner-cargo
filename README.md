@@ -2,7 +2,7 @@
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
 
-**Status: just started, not usable yet.** Only the server, its database, API keys, and the activity log are built. See the [plan](PLAN.md) and the [tasks](TASKS.md).
+**Status: just started, not usable yet.** It keeps tenants, projects, environments, API keys, and an activity log, but does not deploy anything yet. See the [plan](PLAN.md) and the [tasks](TASKS.md).
 
 ## Develop
 

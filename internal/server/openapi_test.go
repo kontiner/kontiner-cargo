@@ -143,7 +143,7 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 
 // The codes are part of the API, so each one is explained.
 func TestEveryErrorCodeIsDescribed(t *testing.T) {
-	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeInternal} {
+	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeAlreadyExists, CodeNotEmpty, CodeInternal} {
 		if !bytes.Contains(openAPI, []byte("- `"+code+"` (")) {
 			t.Errorf("%s is not described", code)
 		}

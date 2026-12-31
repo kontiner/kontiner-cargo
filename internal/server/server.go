@@ -51,6 +51,7 @@ func New(log *slog.Logger, db *pgxpool.Pool) *Server {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("GET /openapi.yaml", serveOpenAPI)
+	s.tenantRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
 	return s
