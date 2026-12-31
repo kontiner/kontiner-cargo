@@ -125,16 +125,11 @@ func checkVolumes(ctx context.Context, db *pgxpool.Pool, cluster *link.Cluster, 
 	}
 	var errs []error
 	for _, v := range volumes {
-		if v.Usage == nil || v.Usage.UsedBytes == nil {
+		known, limit := usage(v)
+		if known == nil || limit == 0 {
 			continue // not known
 		}
-		used, limit := *v.Usage.UsedBytes, uint64(max(v.SizeBytes, 0))
-		if v.Usage.LimitBytes != nil {
-			limit = *v.Usage.LimitBytes
-		}
-		if limit == 0 {
-			continue
-		}
+		used := *known
 		var err error
 		switch percent := float64(used) / float64(limit) * 100; {
 		case percent >= almostFull:

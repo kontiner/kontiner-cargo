@@ -215,6 +215,79 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/quota:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: getQuota
+      tags: [Tenants]
+      summary: See what a tenant may use, and what is used and left
+      description: |
+        Everything counts with its limits and with all replicas, whether it is busy or not, from its first deployment on.
+        The volumes of deleted databases count too. The images in the registry do not: they have a quota of their own.
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quota"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setQuota
+      tags: [Tenants]
+      summary: Set the quota of a tenant
+      description: |
+        Replaces all of it. A quota below what is used stops nothing that runs, but nothing can grow until there is room.
+        Changes that do not fit are refused with `over_quota`. If two are made at the same time, the later deployment can
+        fail instead.
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuotaLimits"
+      responses:
+        "200":
+          description: The quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quota"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/volumes:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listVolumes
+      tags: [Tenants]
+      summary: See how full the volumes are
+      description: Also those of deleted databases, whose data is still there. What is used can be half a minute old.
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The volumes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [volumes]
+                properties:
+                  volumes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Volume"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/deleted-tenants/{name}:
     parameters:
       - name: name
@@ -1674,6 +1747,7 @@ components:
                       - `idempotency_key_reused` (409): the `Idempotency-Key` was used for another request
                       - `already_done` (409): the request was carried out before, and its answer held a secret that cannot be shown again
                       - `being_deleted` (409): the application or database is being deleted
+                      - `over_quota` (409): it does not fit in the quota of the tenant. The message says what is missing
                       - `exists_in_cluster` (409): the cluster already has a tenant with this name, which may belong to somebody else
                       - `not_connected` (409): the platform has not connected this tenant to the cluster yet
                       - `kontiner_unavailable` (503): the cluster cannot be reached now
@@ -1783,6 +1857,109 @@ components:
           $ref: "#/components/schemas/DisplayName"
         useExisting:
           $ref: "#/components/schemas/UseExisting"
+        quota:
+          $ref: "#/components/schemas/QuotaLimits"
+    QuotaLimits:
+      type: object
+      description: The most that a tenant may use. `null` is no limit. A new tenant without a quota has no limits.
+      required: [cpuMillis, memoryMiB, storageMiB, boxes, instances]
+      additionalProperties: false
+      properties:
+        cpuMillis:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1000000000
+          description: CPU, in thousandths of a core
+        memoryMiB:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1000000000
+        storageMiB:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1000000000
+          description: Volumes, and the files that instances may write
+        boxes:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1000000000
+          description: Applications and databases together
+        instances:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1000000000
+          description: All replicas, and one for each database
+    Amounts:
+      type: object
+      required: [cpuMillis, memoryMiB, storageMiB, boxes, instances]
+      properties:
+        cpuMillis:
+          type: integer
+        memoryMiB:
+          type: integer
+        storageMiB:
+          type: integer
+        boxes:
+          type: integer
+        instances:
+          type: integer
+    Left:
+      type: object
+      description: "`null` if there is no limit, and 0 if more is used than the limit"
+      required: [cpuMillis, memoryMiB, storageMiB, boxes, instances]
+      properties:
+        cpuMillis:
+          type: integer
+          nullable: true
+        memoryMiB:
+          type: integer
+          nullable: true
+        storageMiB:
+          type: integer
+          nullable: true
+        boxes:
+          type: integer
+          nullable: true
+        instances:
+          type: integer
+          nullable: true
+    Quota:
+      type: object
+      required: [limits, used, left]
+      properties:
+        limits:
+          $ref: "#/components/schemas/QuotaLimits"
+        used:
+          $ref: "#/components/schemas/Amounts"
+        left:
+          $ref: "#/components/schemas/Left"
+    Volume:
+      type: object
+      required: [name, deleted, sizeMiB]
+      properties:
+        name:
+          type: string
+        project:
+          type: string
+          description: Missing for a volume that Kontiner Cargo did not make
+        environment:
+          type: string
+        database:
+          type: string
+        deleted:
+          type: boolean
+          description: The database is deleted, but its data is still there and counts
+        sizeMiB:
+          type: integer
+          description: The most that it can hold, or 0 if there is no limit
+        usedMiB:
+          type: integer
+          description: Missing if it is not known
     NewNamed:
       type: object
       required: [name]

@@ -58,7 +58,7 @@ func (s *Server) updateDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result,
 		return result{}, err
 	}
 	name := r.PathValue("database")
-	d, err := application.UpdateDatabase(r.Context(), tx, environmentOf(r), name, func(now *application.DatabaseSettings) error {
+	d, err := application.UpdateDatabase(r.Context(), tx, s.cluster, environmentOf(r), name, func(now *application.DatabaseSettings) error {
 		return readJSON(r, now) // what is not in the body stays
 	})
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, name)}, err

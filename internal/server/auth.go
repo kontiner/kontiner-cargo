@@ -146,6 +146,7 @@ func (s *Server) authorize(r *http.Request, action auth.Action) (auth.Key, error
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	var invalid input.Error
 	var done alreadyDone
+	var over application.OverQuota
 	switch {
 	case errors.Is(err, auth.ErrInvalidKey):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -167,6 +168,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeIdempotencyKeyReused, "This Idempotency-Key was used for another request. Use a new one for each request.")
 	case errors.As(err, &done):
 		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
+	case errors.As(err, &over):
+		writeError(w, http.StatusConflict, CodeOverQuota, over.Error())
 	case errors.Is(err, application.ErrDeleting):
 		writeError(w, http.StatusConflict, CodeBeingDeleted, "This is being deleted.")
 	case errors.Is(err, application.ErrCannotRollBack):

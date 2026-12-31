@@ -39,7 +39,7 @@ func TestCargoContract(t *testing.T) {
 	if _, err := green.SetTenantQuota(t.Context(), quota); err != nil {
 		t.Fatal(err)
 	}
-	if err := cluster.CreateTenant(t.Context(), "green"); !errors.Is(err, kontiner.ErrTenantExists) {
+	if err := cluster.CreateTenant(t.Context(), "green", sdk.TenantQuota{}); !errors.Is(err, kontiner.ErrTenantExists) {
 		t.Fatal(err)
 	}
 	if now, err := green.TenantUsage(t.Context()); err != nil || now.Quota != quota {
@@ -132,7 +132,7 @@ func TestCargoProgram(t *testing.T) {
 	eventually("the program is ready", func() bool { code, _ := call("GET", "/readyz", ""); return code == 200 })
 
 	const app = "/v1/tenants/acme/projects/shop/environments/production/applications"
-	want(201, "POST", "/v1/tenants", `{"name":"acme"}`)
+	want(201, "POST", "/v1/tenants", `{"name":"acme","quota":{"cpuMillis":2000,"memoryMiB":4096,"storageMiB":20480,"boxes":4,"instances":8}}`)
 	want(201, "POST", "/v1/tenants/acme/projects", `{"name":"shop"}`)
 	want(201, "POST", "/v1/tenants/acme/projects/shop/environments", `{"name":"production"}`)
 	want(201, "POST", app, `{"name":"web","replicas":2}`)
@@ -364,8 +364,24 @@ func databases(t *testing.T, operator *sdk.Client, application string, want func
 	if n := volume(); n != 3<<30 {
 		t.Errorf("the volume has %d bytes after it grew", n)
 	}
+	// web has 2 replicas with 500m, 512 MiB, and 1 GiB, and the database one with 3 GiB more.
+	if b := want(200, "GET", "/v1/tenants/acme/quota", ""); !strings.Contains(b, `"used":{"cpuMillis":1500,"memoryMiB":1536,"storageMiB":6144,"boxes":2,"instances":3},"left":{"cpuMillis":500,`) {
+		t.Errorf("quota: %s", b)
+	}
+	for name, need := range map[string][3]string{application: {"1000m", "1024Mi", "2048Mi"}, box: {"500m", "512Mi", "4096Mi"}} {
+		if l, err := operator.GetBoxLimits(context.Background(), name); err != nil || [3]string{l.CPU, l.Memory, l.Storage} != need || l.Needed.StorageBytes>>20 != map[string]int64{application: 2048, box: 4096}[name] {
+			t.Errorf("limits of %s: %+v, %v", name, l, err)
+		}
+	}
+	if b := want(200, "GET", "/v1/tenants/acme/volumes", ""); !strings.Contains(b, `"database":"main","deleted":false,"sizeMiB":3072`) {
+		t.Errorf("volumes: %s", b)
+	}
+	want(409, "PATCH", path+"databases/main", `{"cpuMillis":1001}`)
 	want(202, "DELETE", path+"databases/main", "")
 	eventually("the database is gone", func() bool { return !strings.Contains(want(200, "GET", path+"databases", ""), "main") })
+	if b := want(200, "GET", "/v1/tenants/acme/volumes", ""); !strings.Contains(b, `"database":"main","deleted":true,"sizeMiB":3072`) {
+		t.Errorf("volumes after the delete: %s", b)
+	}
 	if n := volume(); n == -1 {
 		t.Log("Kontiner deletes volumes now: K-13")
 	}

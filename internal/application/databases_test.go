@@ -185,7 +185,7 @@ func TestUpdateDatabase(t *testing.T) {
 	f.waitDatabase("main", operation.Succeeded)
 	update := func(change func(*DatabaseSettings)) error {
 		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-			_, err := UpdateDatabase(ctx, tx, f.env, "main", func(s *DatabaseSettings) error { change(s); return nil })
+			_, err := UpdateDatabase(ctx, tx, f.all, f.env, "main", func(s *DatabaseSettings) error { change(s); return nil })
 			return err
 		})
 	}
@@ -224,7 +224,7 @@ func TestDatabaseThatFails(t *testing.T) {
 		t.Errorf("got %+v, %s", d, f.names())
 	}
 	f.do(func(tx pgx.Tx) error { // again
-		_, err := UpdateDatabase(ctx, tx, f.env, "main", func(*DatabaseSettings) error { return nil })
+		_, err := UpdateDatabase(ctx, tx, f.all, f.env, "main", func(*DatabaseSettings) error { return nil })
 		return err
 	})
 	finish(sdk.PhaseSucceeded, "")

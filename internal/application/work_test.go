@@ -75,8 +75,8 @@ func setup(t *testing.T) fixture {
 		_, err1 := tenant.Create(ctx, tx, "acme", "")
 		_, err2 := tenant.CreateProject(ctx, tx, "acme", "shop", "")
 		_, err3 := tenant.CreateEnvironment(ctx, tx, "acme", "shop", "production")
-		_, err4 := Create(ctx, tx, f.env, "web", Defaults)
-		_, err5 := f.all.Connect(ctx, tx, "acme", false)
+		_, err4 := Create(ctx, tx, f.all, f.env, "web", Defaults)
+		_, err5 := f.all.Connect(ctx, tx, "acme", false, nil)
 		return errors.Join(err1, err2, err3, err4, err5)
 	})
 	work, cancel := context.WithCancel(ctx)
@@ -173,7 +173,7 @@ func TestSettingsAreUsedByTheNextDeployment(t *testing.T) {
 	f := setup(t)
 	f.wait(f.deploy(image("a")), operation.Succeeded)
 	f.do(func(tx pgx.Tx) error {
-		_, err := Update(context.Background(), tx, f.env, "web", func(s *Settings) error { s.Port, s.Replicas = 3000, 3; return nil })
+		_, err := Update(context.Background(), tx, f.all, f.env, "web", func(s *Settings) error { s.Port, s.Replicas = 3000, 3; return nil })
 		return err
 	})
 	box := f.app().box
@@ -238,7 +238,7 @@ func TestDelete(t *testing.T) {
 		"deploy": func(tx pgx.Tx) error { _, err := Deploy(ctx, tx, f.env, "web", image("b")); return err },
 		"delete": func(tx pgx.Tx) error { _, err := Delete(ctx, tx, f.env, "web"); return err },
 		"update": func(tx pgx.Tx) error {
-			_, err := Update(ctx, tx, f.env, "web", func(*Settings) error { return nil })
+			_, err := Update(ctx, tx, f.all, f.env, "web", func(*Settings) error { return nil })
 			return err
 		},
 	} {
@@ -283,7 +283,7 @@ func TestDeleteBeforeTheFirstDeployment(t *testing.T) {
 		return errors.Is(err, store.ErrNotFound)
 	})
 	// The name can be used again, and gets another Box.
-	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.env, "web", Defaults); return err })
+	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.all, f.env, "web", Defaults); return err })
 	if f.app().box == old {
 		t.Error("the same Box")
 	}
@@ -326,4 +326,69 @@ func TestTenantThatIsNotConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.eventually("the Box is deleted", func() bool { return len(f.fake.Boxes()) == 0 })
+}
+
+// The limit of the Box is what it needs, and has room for both revisions while
+// one replaces the other.
+func TestLimitOfTheBox(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	want := func(cpu, memory, storage string) {
+		t.Helper()
+		l, err := f.fake.GetBoxLimits(ctx, f.fake.Boxes()[0])
+		if err != nil || l.CPU != cpu || l.Memory != memory || l.Storage != storage {
+			t.Errorf("got %+v, %v, want %s %s %s", l, err, cpu, memory, storage)
+		}
+	}
+	change := func(replicas, memory int) {
+		t.Helper()
+		f.do(func(tx pgx.Tx) error {
+			_, err := Update(ctx, tx, f.all, f.env, "web", func(s *Settings) error { s.Replicas, s.MemoryMiB = replicas, memory; return nil })
+			return err
+		})
+	}
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	want("500m", "512Mi", "1024Mi")
+	change(3, 256)
+	want("500m", "512Mi", "1024Mi") // nothing changes before a deployment
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	want("1500m", "768Mi", "3072Mi")
+	change(1, 1024)
+	f.fake.Hold()
+	d := f.deploy(image("b"))
+	f.eventually("the rollout runs", func() bool { return strings.Contains(f.fake.Manifest(f.fake.Boxes()[0]), image("b")) })
+	want("1500m", "1024Mi", "3072Mi")
+	f.fake.Release()
+	f.wait(d, operation.Succeeded)
+	want("500m", "1024Mi", "1024Mi")
+
+	// Less quota than it needs: it runs on, but cannot grow.
+	if _, err := f.fake.SetTenantQuota(ctx, sdk.TenantQuota{CPUMillis: 600, MemBytes: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	err := pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
+		_, err := Update(ctx, tx, f.all, f.env, "web", func(s *Settings) error { s.Replicas = 2; return nil })
+		return err
+	})
+	if over := OverQuota(""); !errors.As(err, &over) || !strings.Contains(err.Error(), "1000m of CPU, and 600m is left; 2048 MiB of memory, and 1024 MiB is left.") {
+		t.Errorf("got %v", err)
+	}
+	// Somebody took the room after the settings were accepted.
+	if _, err := f.db.Exec(ctx, "UPDATE applications SET replicas = 2"); err != nil {
+		t.Fatal(err)
+	}
+	d = f.wait(f.deploy(image("c")), operation.Failed)
+	if !strings.Contains(d.Reason, "Kontiner refused it") {
+		t.Errorf("got %q", d.Reason)
+	}
+
+	box := f.fake.Boxes()[0]
+	f.do(func(tx pgx.Tx) error { _, err := Delete(ctx, tx, f.env, "web"); return err })
+	f.eventually("the application is gone", func() bool {
+		_, err := Get(ctx, f.db, f.env, "web")
+		return errors.Is(err, store.ErrNotFound)
+	})
+	if l, err := f.fake.GetBoxLimits(ctx, box); err != nil || l.CPU != "" || l.Memory != "" || l.Storage != "" {
+		t.Errorf("the limits stay: %+v, %v", l, err)
+	}
 }

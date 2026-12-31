@@ -72,7 +72,7 @@ func databaseManifest(box, application string, s DatabaseSettings) (string, erro
 				"-c", "dynamic_shared_memory_type=sysv",
 			},
 			Replicas:    1,
-			Resources:   limits(s.CPUMillis, s.MemoryMiB, 1024),
+			Resources:   limits(s.CPUMillis, s.MemoryMiB, databaseFilesMiB),
 			Volumes:     []mount{{Name: box, MountPath: "/var/lib/postgresql/data"}},
 			Secrets:     []mount{{Ref: credentials, MountPath: "/run/secrets/credentials"}},
 			Files:       []file{{scripts + "start.sh", startScript}, {scripts + "ready.sh", readyScript}},

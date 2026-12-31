@@ -8,7 +8,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/savana-id/kontiner/sdk"
+
 	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
@@ -61,23 +64,40 @@ func (c *Cluster) Tenant(ctx context.Context, db database.DB, tenant string) (ko
 	return c.all.Tenant(tenant)
 }
 
+// lock lets one change at a time to the tenant in the cluster.
+func lock(ctx context.Context, db database.DB, tenant string) error {
+	_, err := store.One[struct{ Name string }](ctx, db, "SELECT name FROM tenants WHERE name = $1 FOR NO KEY UPDATE", tenant)
+	return err
+}
+
 // Connect makes the tenant in the cluster and connects it. One that is already
 // there gives kontiner.ErrTenantExists, unless useExisting says that it belongs
 // to this tenant. It keeps its quota. To connect again changes nothing, except
 // that a tenant which the cluster has lost is made again.
 //
+// A new one gets the quota, which can be nil for none.
+//
 // db must be a transaction. If that fails after the tenant was made, the next
 // attempt finds an existing one: nobody can tell then whose it is.
-func (c *Cluster) Connect(ctx context.Context, db database.DB, tenant string, useExisting bool) (Connection, error) {
-	// One at a time.
-	if _, err := store.One[struct{ Name string }](ctx, db, "SELECT name FROM tenants WHERE name = $1 FOR NO KEY UPDATE", tenant); err != nil {
+func (c *Cluster) Connect(ctx context.Context, db database.DB, tenant string, useExisting bool, quota *Limits) (Connection, error) {
+	var q sdk.TenantQuota
+	if quota != nil {
+		if useExisting {
+			return Connection{}, input.Error("an existing tenant keeps its quota: send either quota or useExisting")
+		}
+		var err error
+		if q, err = quota.quota(); err != nil {
+			return Connection{}, err
+		}
+	}
+	if err := lock(ctx, db, tenant); err != nil {
 		return Connection{}, err
 	}
 	now, err := c.Get(ctx, db, tenant)
 	if err != nil {
 		return Connection{}, err
 	}
-	err = c.all.CreateTenant(ctx, tenant)
+	err = c.all.CreateTenant(ctx, tenant, q)
 	existing := errors.Is(err, kontiner.ErrTenantExists)
 	if err != nil && (!existing || !useExisting && !now.Connected) {
 		return Connection{}, err

@@ -58,7 +58,7 @@ func (c *Cluster) Tenant(name string) (kontiner.Tenant, error) {
 }
 
 // CreateTenant is part of kontiner.Cluster.
-func (c *Cluster) CreateTenant(_ context.Context, name string) error {
+func (c *Cluster) CreateTenant(_ context.Context, name string, quota sdk.TenantQuota) error {
 	if _, err := c.Tenant(name); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (c *Cluster) CreateTenant(_ context.Context, name string) error {
 	if f.made {
 		return kontiner.ErrTenantExists
 	}
-	f.made = true
+	f.made, f.quota = true, quota
 	return nil
 }
 
@@ -80,6 +80,10 @@ func (c *Cluster) CreateTenant(_ context.Context, name string) error {
 type Fake struct {
 	mu   sync.Mutex
 	made bool
+	// sizes are those of the volumes, which stay when a Box is deleted.
+	quota  sdk.TenantQuota
+	sizes  map[string]int64
+	limits map[string]sdk.BoxLimitsStatus
 	// hold keeps new operations running until Finish.
 	hold       bool
 	err        error
@@ -105,11 +109,23 @@ type request struct {
 // New returns an empty tenant, in which every operation succeeds at once.
 func New() *Fake {
 	return &Fake{made: true, boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
-		secrets: map[string]map[string]map[string][]byte{}, logs: map[string]*sdk.Logs{}}
+		secrets: map[string]map[string]map[string][]byte{}, sizes: map[string]int64{}, limits: map[string]sdk.BoxLimitsStatus{}, logs: map[string]*sdk.Logs{}}
 }
 
 // Hold makes new operations run until Finish ends them.
 func (f *Fake) Hold() { f.mu.Lock(); defer f.mu.Unlock(); f.hold = true }
+
+// Release ends Hold. The operations that run succeed.
+func (f *Fake) Release() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hold = false
+	for _, r := range f.operations {
+		if !sdk.Terminal(r.result.Phase) {
+			r.result.Phase = sdk.PhaseSucceeded
+		}
+	}
+}
 
 // Fail makes every call return err, such as an *sdk.TransportError, until it
 // is called with nil.
@@ -258,6 +274,11 @@ func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*s
 		(o.IfNew && now != nil || o.IfRevision != 0 && (now == nil || now.box.Revision != o.IfRevision)) {
 		return nil, apiError(http.StatusPreconditionFailed, "conflict", "Box "+b.Name+" has another revision")
 	}
+	if f.keys[o.IdempotencyKey] == nil {
+		if err := f.room(b.Name, manifest); err != nil {
+			return nil, err
+		}
+	}
 	r, done, err := f.begin(b.Name, o.IdempotencyKey, "apply "+string(manifest))
 	if err != nil {
 		return nil, err
@@ -266,6 +287,8 @@ func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*s
 	if done {
 		return &out, nil
 	}
+	_, sizes := needs(manifest)
+	maps.Copy(f.sizes, sizes)
 	if now == nil || now.manifest != string(manifest) {
 		f.revisions[b.Name]++
 		out.Changed = true

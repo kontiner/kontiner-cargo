@@ -47,7 +47,7 @@ spec:
   image: IMAGE
   replicas: REPLICAS
   imagePullSecrets: [{ref: a}]
-  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 32Mi, storage: 64Mi}}
 `))
 	}
 	wantErr := func(what string, err, want error) {
@@ -86,10 +86,10 @@ spec:
 	wantErr("apply in a missing tenant", err, sdk.ErrNotFound)
 	_, err = c.PutSecret(ctx, name, "a", sdk.SecretUpdate{Values: map[string][]byte{"KEY": []byte("x")}})
 	wantErr("Secret in a missing tenant", err, sdk.ErrNotFound)
-	if err := cluster.CreateTenant(ctx, "red"); err != nil {
+	if err := cluster.CreateTenant(ctx, "red", sdk.TenantQuota{}); err != nil {
 		t.Fatal(err)
 	}
-	wantErr("make an empty tenant again", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantExists)
+	wantErr("make an empty tenant again", cluster.CreateTenant(ctx, "red", sdk.TenantQuota{}), kontiner.ErrTenantExists)
 
 	_, err = c.GetBox(ctx, name)
 	wantErr("get a missing Box", err, sdk.ErrNotFound)
@@ -150,8 +150,8 @@ spec:
 	}
 
 	// Another tenant has nothing of it, and can use the same names.
-	wantErr("make a tenant that is in use", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantExists)
-	if err := cluster.CreateTenant(ctx, "blue"); err != nil {
+	wantErr("make a tenant that is in use", cluster.CreateTenant(ctx, "red", sdk.TenantQuota{}), kontiner.ErrTenantExists)
+	if err := cluster.CreateTenant(ctx, "blue", sdk.TenantQuota{Boxes: 7}); err != nil {
 		t.Fatal(err)
 	}
 	blue := tenant("blue")
@@ -229,4 +229,105 @@ spec:
 	}
 	finish(back)
 	finish(del("i"))
+	quotas(ctx, t, c, blue, name, manifest)
+}
+
+// quotas checks how Kontiner counts, and what it refuses. The Box does not
+// exist before and after.
+func quotas(ctx context.Context, t *testing.T, c, other kontiner.Tenant, name string, manifest func(replicas string) []byte) {
+	t.Helper()
+	wantErr := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Fatalf("%s: got %v, want %v", what, err, want)
+		}
+	}
+	apply := func(replicas string) error {
+		t.Helper()
+		r, err := c.Apply(ctx, manifest(replicas), sdk.ApplyOptions{})
+		if err != nil {
+			return err
+		}
+		for !sdk.Terminal(r.Phase) {
+			time.Sleep(50 * time.Millisecond)
+			if r, err = c.OperationResult(ctx, r.OperationID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return nil
+	}
+	used := func(want sdk.TenantQuota) {
+		t.Helper()
+		if s, err := c.TenantUsage(ctx); err != nil || s.Used != want {
+			t.Fatalf("used: got %+v, %v, want %+v", s, err, want)
+		}
+	}
+	const mib = 1 << 20
+	one := sdk.TenantQuota{CPUMillis: 100, MemBytes: 32 * mib, StorageBytes: 64 * mib, Boxes: 1, Instances: 1}
+	two := sdk.TenantQuota{CPUMillis: 200, MemBytes: 64 * mib, StorageBytes: 128 * mib, Boxes: 1, Instances: 2}
+	used(sdk.TenantQuota{})
+	if s, err := other.TenantUsage(ctx); err != nil || s.Quota.Boxes != 7 {
+		t.Fatalf("the quota of a new tenant: %+v, %v", s, err)
+	}
+
+	limits := func(cpu, memory, storage string) error {
+		_, err := c.SetBoxLimits(ctx, name, sdk.BoxLimitsChange{CPU: &cpu, Memory: &memory, Storage: &storage})
+		return err
+	}
+	if s, err := c.SetTenantQuota(ctx, two); err != nil || s.Quota != two {
+		t.Fatalf("set the quota: %+v, %v", s, err)
+	}
+	wantErr("a limit over the quota", limits("201m", "64Mi", "128Mi"), sdk.ErrConflict)
+	if err := limits("100m", "32Mi", "64Mi"); err != nil { // before the Box exists
+		t.Fatal(err)
+	}
+	wantErr("more than the limit of the Box", apply("2"), sdk.ErrInvalid)
+	if err := apply("1"); err != nil {
+		t.Fatal(err)
+	}
+	used(one)
+	if err := limits("200m", "64Mi", "128Mi"); err != nil {
+		t.Fatal(err)
+	}
+	wantErr("more than the quota", apply("3"), sdk.ErrInvalid)
+	if err := apply("2"); err != nil {
+		t.Fatal(err)
+	}
+	used(two)
+	l, err := c.GetBoxLimits(ctx, name)
+	if err != nil || l.CPU != "200m" || l.Memory != "64Mi" || l.Storage != "128Mi" ||
+		l.Needed.CPUMillis != two.CPUMillis || l.Needed.MemBytes != two.MemBytes || l.Needed.StorageBytes != two.StorageBytes {
+		t.Fatalf("limits: %+v, %v", l, err)
+	}
+	wantErr("a limit below what the Box needs", limits("100m", "32Mi", "64Mi"), sdk.ErrConflict)
+
+	// A lower quota stops nothing, and the Box can become smaller.
+	low := one
+	low.CPUMillis = 50
+	if _, err := c.SetTenantQuota(ctx, low); err != nil {
+		t.Fatal(err)
+	}
+	used(two)
+	if err := apply("1"); err != nil {
+		t.Fatalf("less, but still over the quota: %v", err)
+	}
+	wantErr("more again", apply("2"), sdk.ErrInvalid)
+	r, err := c.DeleteBox(ctx, name, sdk.ActionOptions{})
+	for err == nil && !sdk.Terminal(r.Phase) {
+		time.Sleep(50 * time.Millisecond)
+		r, err = c.OperationResult(ctx, r.OperationID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := c.GetBoxLimits(ctx, name); err != nil || l.CPU != "200m" || l.Needed.CPUMillis != 0 {
+		t.Fatalf("the limits do not stay: %+v, %v", l, err)
+	}
+	if err := limits("", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := c.GetBoxLimits(ctx, name); err != nil || l.CPU != "" || l.Memory != "" || l.Storage != "" {
+		t.Fatalf("the limits are not removed: %+v, %v", l, err)
+	}
+	used(sdk.TenantQuota{})
 }
