@@ -14,10 +14,298 @@ servers:
 security:
   - key: []
 tags:
+  - name: Tenants
+  - name: Projects
+  - name: Environments
   - name: Keys
   - name: Activity
 
 paths:
+  /v1/tenants:
+    get:
+      operationId: listTenants
+      tags: [Tenants]
+      summary: List the tenants
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/after"
+      responses:
+        "200":
+          description: One page, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants]
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Tenant"
+                  next:
+                    type: string
+                    description: Send it as `after` for the next page. Missing on the last page.
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createTenant
+      tags: [Tenants]
+      summary: Make a tenant
+      description: The name cannot change, and stays taken after the tenant is deleted. `default` is not allowed.
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewNamed"
+      responses:
+        "201":
+          description: The tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: getTenant
+      tags: [Tenants]
+      summary: Get a tenant
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateTenant
+      tags: [Tenants]
+      summary: Change the display name of a tenant
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisplayNameChange"
+      responses:
+        "200":
+          description: The tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteTenant
+      tags: [Tenants]
+      summary: Delete a tenant and its keys
+      description: Refused with `not_empty` while it has projects.
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      responses:
+        "204":
+          description: The tenant is deleted
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List the projects of a tenant
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The projects, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Make a project
+      description: The name cannot change.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewNamed"
+      responses:
+        "201":
+          description: The project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get a project
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateProject
+      tags: [Projects]
+      summary: Change the display name of a project
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisplayNameChange"
+      responses:
+        "200":
+          description: The project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteProject
+      tags: [Projects]
+      summary: Delete a project
+      description: Refused with `not_empty` while it has environments.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      responses:
+        "204":
+          description: The project is deleted
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+    get:
+      operationId: listEnvironments
+      tags: [Environments]
+      summary: List the environments of a project
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The environments, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [environments]
+                properties:
+                  environments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Environment"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createEnvironment
+      tags: [Environments]
+      summary: Make an environment
+      description: Such as `production` or `staging`. Applications reach each other only within one environment.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewEnvironment"
+      responses:
+        "201":
+          description: The environment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Environment"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+    get:
+      operationId: getEnvironment
+      tags: [Environments]
+      summary: Get an environment
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The environment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Environment"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteEnvironment
+      tags: [Environments]
+      summary: Delete an environment
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      responses:
+        "204":
+          description: The environment is deleted
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/keys:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -138,6 +426,26 @@ components:
       scheme: bearer
 
   parameters:
+    project:
+      name: project
+      in: path
+      required: true
+      description: The name of the project
+      schema:
+        type: string
+    environment:
+      name: environment
+      in: path
+      required: true
+      description: The name of the environment
+      schema:
+        type: string
+    after:
+      name: after
+      in: query
+      description: The value of `next` from the previous page
+      schema:
+        type: string
     tenant:
       name: tenant
       in: path
@@ -208,6 +516,8 @@ components:
                       - `forbidden` (403): the role of the key does not allow this
                       - `not_found` (404)
                       - `method_not_allowed` (405)
+                      - `already_exists` (409): the name is taken
+                      - `not_empty` (409): delete what is in it first
                       - `internal` (500)
                   message:
                     type: string
@@ -217,6 +527,68 @@ components:
                     description: Also in the header `X-Request-Id`. Give it to the operator when you ask for help.
 
   schemas:
+    Name:
+      type: string
+      pattern: "^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$"
+      example: toko
+    DisplayName:
+      type: string
+      maxLength: 100
+      description: For people, on one line
+    Tenant:
+      type: object
+      required: [name, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        displayName:
+          $ref: "#/components/schemas/DisplayName"
+        createdAt:
+          type: string
+          format: date-time
+    Project:
+      type: object
+      required: [name, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        displayName:
+          $ref: "#/components/schemas/DisplayName"
+        createdAt:
+          type: string
+          format: date-time
+    Environment:
+      type: object
+      required: [name, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        createdAt:
+          type: string
+          format: date-time
+    NewNamed:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        displayName:
+          $ref: "#/components/schemas/DisplayName"
+    NewEnvironment:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+    DisplayNameChange:
+      type: object
+      required: [displayName]
+      additionalProperties: false
+      properties:
+        displayName:
+          $ref: "#/components/schemas/DisplayName"
     TenantRole:
       type: string
       enum: [owner, developer, viewer]

@@ -17,14 +17,7 @@ func (s *Server) keyRoutes() {
 
 func (s *Server) listKeys(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
 	keys, err := s.keys.List(r.Context(), r.PathValue("tenant"))
-	if err != nil {
-		return err
-	}
-	if keys == nil {
-		keys = []auth.Key{}
-	}
-	writeJSON(w, http.StatusOK, map[string][]auth.Key{"keys": keys})
-	return nil
+	return answerList(w, "keys", keys, err)
 }
 
 func createKey(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
@@ -40,13 +33,13 @@ func createKey(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	return result{http.StatusCreated, struct {
+	return result{status: http.StatusCreated, body: struct {
 		auth.Key
 		Secret string `json:"secret"`
-	}{key, secret}, key.ID}, nil
+	}{key, secret}, target: key.ID}, nil
 }
 
 func revokeKey(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	id := r.PathValue("key")
-	return result{http.StatusNoContent, nil, id}, auth.NewKeys(tx).Revoke(r.Context(), r.PathValue("tenant"), id)
+	return result{status: http.StatusNoContent, target: id}, auth.NewKeys(tx).Revoke(r.Context(), r.PathValue("tenant"), id)
 }

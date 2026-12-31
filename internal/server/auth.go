@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/activity"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
 // handler answers a request that key may make.
@@ -42,6 +45,7 @@ type result struct {
 	status int
 	body   any    // none if nil
 	target string // what was changed, for the activity log
+	tenant string // only if it is not in the path
 }
 
 // changer makes a change in tx, and only there.
@@ -54,7 +58,7 @@ func (s *Server) change(pattern string, action auth.Action, event string, h chan
 	s.handle(pattern, action, func(w http.ResponseWriter, r *http.Request, key auth.Key) error {
 		user := r.Header.Get(userHeader)
 		if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
-			return auth.InputError(userHeader + " must have at most 200 characters, in UTF-8")
+			return input.Error(userHeader + " must have at most 200 characters, in UTF-8")
 		}
 		var res result
 		err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
@@ -62,7 +66,7 @@ func (s *Server) change(pattern string, action auth.Action, event string, h chan
 				return err
 			}
 			return activity.Record(r.Context(), tx, activity.Entry{
-				Tenant: r.PathValue("tenant"), Action: event, Target: res.target, User: user,
+				Tenant: cmp.Or(res.tenant, r.PathValue("tenant")), Action: event, Target: res.target, User: user,
 				Key:       &activity.Key{ID: key.ID, Role: key.Role, Name: key.Name},
 				RequestID: w.Header().Get(requestIDHeader),
 			})
@@ -97,11 +101,11 @@ func (s *Server) authorize(r *http.Request, action auth.Action) (auth.Key, error
 	if !key.Role.May(action) {
 		return auth.Key{}, errForbidden
 	}
-	if tenant := r.PathValue("tenant"); tenant != "" && tenant != key.Tenant {
+	if name := r.PathValue("tenant"); name != "" && name != key.Tenant {
 		if key.Role != auth.Platform {
 			return auth.Key{}, auth.ErrNotFound
 		}
-		ok, err := s.keys.TenantExists(r.Context(), tenant)
+		ok, err := s.keys.TenantExists(r.Context(), name)
 		if err != nil {
 			return auth.Key{}, err
 		}
@@ -115,7 +119,7 @@ func (s *Server) authorize(r *http.Request, action auth.Action) (auth.Key, error
 // fail answers with the error. What it does not know is logged, and the
 // client only learns that something went wrong.
 func (s *Server) fail(w http.ResponseWriter, err error) {
-	var input auth.InputError
+	var invalid input.Error
 	switch {
 	case errors.Is(err, auth.ErrInvalidKey):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -125,8 +129,12 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, CodeForbidden, "The role of this API key does not allow this.")
 	case errors.Is(err, auth.ErrNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "This does not exist, or the API key has no access to it.")
-	case errors.As(err, &input):
-		writeError(w, http.StatusBadRequest, CodeInvalidRequest, input.Error())
+	case errors.Is(err, tenant.ErrExists):
+		writeError(w, http.StatusConflict, CodeAlreadyExists, "This name is taken. The name of a deleted tenant stays taken.")
+	case errors.Is(err, tenant.ErrNotEmpty):
+		writeError(w, http.StatusConflict, CodeNotEmpty, "This is not empty. Delete what is in it first.")
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusBadRequest, CodeInvalidRequest, err.Error())
 	default:
 		s.log.Error("request failed", "requestId", w.Header().Get(requestIDHeader), "error", err)
 		writeError(w, http.StatusInternalServerError, CodeInternal, "Something went wrong on the server.")
@@ -139,10 +147,10 @@ func readJSON(r *http.Request, v any) error {
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return auth.InputError("the body is not valid: " + err.Error())
+		return input.Error("the body is not valid: " + err.Error())
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return auth.InputError("the body must hold one JSON object")
+		return input.Error("the body must hold one JSON object")
 	}
 	return nil
 }

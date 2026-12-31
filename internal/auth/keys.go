@@ -9,12 +9,12 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/input"
 )
 
 // prefix makes a key easy to recognize, for people and for secret scanners.
@@ -25,11 +25,6 @@ var (
 	ErrInvalidKey = errors.New("the key is unknown, expired, or revoked")
 	ErrNotFound   = errors.New("not found")
 )
-
-// InputError says what is wrong with a value that a caller gave.
-type InputError string
-
-func (e InputError) Error() string { return string(e) }
 
 // Key describes an API key, without the key itself.
 type Key struct {
@@ -68,11 +63,14 @@ func hash(secret string) []byte {
 func (k *Keys) Create(ctx context.Context, tenant string, role Role, name string, expiresAt *time.Time) (Key, string, error) {
 	switch {
 	case tenant == "" && role != Platform, tenant != "" && !role.TenantRole():
-		return Key{}, "", InputError("role must be owner, developer, or viewer")
-	case strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl):
-		return Key{}, "", InputError("name must have 1 to 100 characters, on one line")
+		return Key{}, "", input.Error("role must be owner, developer, or viewer")
+	case strings.TrimSpace(name) == "":
+		return Key{}, "", input.Error("name is missing")
 	case expiresAt != nil && !expiresAt.After(time.Now()):
-		return Key{}, "", InputError("expiresAt must be in the future")
+		return Key{}, "", input.Error("expiresAt must be in the future")
+	}
+	if err := input.Text("name", name); err != nil {
+		return Key{}, "", err
 	}
 	secret := prefix + rand.Text()
 	rows, err := k.db.Query(ctx, `INSERT INTO api_keys (id, tenant, role, name, hash, expires_at)
@@ -82,6 +80,10 @@ func (k *Keys) Create(ctx context.Context, tenant string, role Role, name string
 		return Key{}, "", err
 	}
 	key, err := pgx.CollectExactlyOneRow(rows, scan)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "api_keys_tenant_fkey" {
+		return Key{}, "", ErrNotFound // the tenant was deleted a moment ago
+	}
 	if err != nil {
 		return Key{}, "", fmt.Errorf("create key: %w", err)
 	}
@@ -133,11 +135,9 @@ func (k *Keys) Revoke(ctx context.Context, tenant, id string) error {
 	return err
 }
 
-var tenantRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
-
 // TenantExists reports whether there is a tenant with this name.
 func (k *Keys) TenantExists(ctx context.Context, name string) (ok bool, err error) {
-	if !tenantRE.MatchString(name) {
+	if !input.ValidName(name) {
 		return false, nil
 	}
 	err = k.db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM tenants WHERE name = $1)", name).Scan(&ok)
