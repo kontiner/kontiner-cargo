@@ -3,11 +3,14 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
@@ -87,9 +90,35 @@ func WatchVolumes(ctx context.Context, db *pgxpool.Pool, log *slog.Logger, clust
 // CheckVolumes records an event for each volume that became almost full since
 // the last time. Several replicas can do this at once.
 func CheckVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster) error {
+	rows, err := db.Query(ctx, "SELECT DISTINCT tenant FROM databases")
+	if err != nil {
+		return err
+	}
+	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range tenants {
+		if err := checkVolumes(ctx, db, cluster, name); err != nil {
+			errs = append(errs, fmt.Errorf("tenant %s: %w", name, err))
+			// The others would only wait for it too.
+			if transport := (*sdk.TransportError)(nil); errors.As(err, &transport) {
+				break
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func checkVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	volumes, err := cluster.ListVolumes(ctx)
+	tenant, err := cluster.Tenant(name)
+	if err != nil {
+		return err
+	}
+	volumes, err := tenant.ListVolumes(ctx)
 	if err != nil {
 		return err
 	}

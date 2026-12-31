@@ -10,9 +10,9 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
-var _ kontiner.Cluster = (*Fake)(nil)
+var _ kontiner.Cluster = (*Cluster)(nil)
 
-func TestFake(t *testing.T) { Contract(t, New(), "shop", "example.com/web:1") }
+func TestFake(t *testing.T) { Contract(t, NewCluster(), "shop", "example.com/web:1") }
 
 func TestFakeHoldsAndFails(t *testing.T) {
 	ctx := context.Background()

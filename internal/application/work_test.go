@@ -53,7 +53,8 @@ func TestManifest(t *testing.T) {
 type fixture struct {
 	*testing.T
 	db   *pgxpool.Pool
-	fake *kontinertest.Fake
+	all  *kontinertest.Cluster
+	fake *kontinertest.Fake // the tenant acme in it
 	env  Environment
 }
 
@@ -67,7 +68,8 @@ func setup(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	f := fixture{t, db, kontinertest.New(), Environment{"acme", "shop", "production"}}
+	all := kontinertest.NewCluster()
+	f := fixture{t, db, all, all.Of("acme"), Environment{"acme", "shop", "production"}}
 	f.do(func(tx pgx.Tx) error {
 		_, err1 := tenant.Create(ctx, tx, "acme", "")
 		_, err2 := tenant.CreateProject(ctx, tx, "acme", "shop", "")
@@ -79,7 +81,7 @@ func setup(t *testing.T) fixture {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		w := operation.NewWorker(db, log, handlers(db, log, f.fake, nil, 10*time.Millisecond))
+		w := operation.NewWorker(db, log, handlers(db, log, f.all, nil, 10*time.Millisecond))
 		w.Poll = 20 * time.Millisecond
 		w.Run(work)
 	}()
@@ -282,5 +284,21 @@ func TestDeleteBeforeTheFirstDeployment(t *testing.T) {
 	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.env, "web", Defaults); return err })
 	if f.app().box == old {
 		t.Error("the same Box")
+	}
+}
+
+// Kontiner puts the tenant before the name, and 63 characters are the most.
+func TestNewBox(t *testing.T) {
+	long := strings.Repeat("a", 30)
+	for _, c := range []struct{ tenant, name, want string }{
+		{"acme", "web", "cargo-web-"},
+		{"acme", long, "cargo-" + long + "-"},
+		{long, long, "cargo-aaaaaaaa-"},
+		{long, "a234567-9", "cargo-a234567-"},
+	} {
+		box := newBox(c.tenant, c.name)
+		if !strings.HasPrefix(box, c.want) || len(box) != len(c.want)+12 || len("ktn-"+c.tenant+"--"+box) > 63 {
+			t.Errorf("%s in %s: got %s", c.name, c.tenant, box)
+		}
 	}
 }

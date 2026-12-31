@@ -58,6 +58,10 @@ func (r *Registry) newPull(ctx context.Context, box, lock string) (made bool, er
 	if err := r.makeProject(ctx, tenant); err != nil {
 		return false, err
 	}
+	inKontiner, err := r.cluster.Tenant(tenant)
+	if err != nil {
+		return false, err
+	}
 	var failed error
 	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		// First the lock, then the question: a statement that waited for the
@@ -76,7 +80,7 @@ func (r *Registry) newPull(ctx context.Context, box, lock string) (made bool, er
 		if err != nil {
 			return err
 		}
-		_, failed = r.cluster.PutSecret(ctx, box, application.PullSecret, sdk.SecretUpdate{Values: map[string][]byte{
+		_, failed = inKontiner.PutSecret(ctx, box, application.PullSecret, sdk.SecretUpdate{Values: map[string][]byte{
 			"registry": []byte(r.host), "username": []byte(bot.Name), "password": []byte(bot.Secret)}})
 		if failed != nil {
 			// Kontiner can have it although it did not say so. The old one

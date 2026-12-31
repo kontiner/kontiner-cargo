@@ -34,8 +34,8 @@ func loki(t *testing.T, entries []entry) string {
 		var streams []any
 		for _, e := range entries {
 			streams = append(streams, map[string]any{
-				"stream": map[string]string{"box": e.box, "workload": "web", "worker": "w1"},
-				"values": []any{[]any{fmt.Sprint(e.at.UnixNano()), e.record(), map[string]string{"instance": e.instance, "revision": "1"}}},
+				"stream": map[string]string{"box": "ktn-acme--" + e.box, "workload": "web", "worker": "w1"},
+				"values": []any{[]any{fmt.Sprint(e.at.UnixNano()), e.record(), map[string]string{"instance": "ktn-acme--" + e.instance, "revision": "1"}}},
 			})
 		}
 		body, err := json.Marshal(map[string]any{"streams": streams})
@@ -67,7 +67,7 @@ func loki(t *testing.T, entries []entry) string {
 		}
 		var found []entry
 		for _, e := range slices.Backward(entries) {
-			if at := e.at.UnixNano(); q.Get("query") == `{box="`+e.box+`"} | keep instance` && at >= start && at < end {
+			if at := e.at.UnixNano(); q.Get("query") == `{box="ktn-acme--`+e.box+`"} | keep instance` && at >= start && at < end {
 				found = append(found, e)
 			}
 		}
@@ -79,7 +79,7 @@ func loki(t *testing.T, entries []entry) string {
 		}
 		result := []any{}
 		for instance, values := range byInstance {
-			result = append(result, map[string]any{"stream": map[string]string{"box": "x", "instance": instance}, "values": values})
+			result = append(result, map[string]any{"stream": map[string]string{"box": "x", "instance": "ktn-acme--" + instance}, "values": values})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": result}})
 	}))
@@ -106,7 +106,7 @@ func TestHistoryPages(t *testing.T) {
 
 	// A real Loki can take a moment.
 	for range 50 {
-		if p, err := h.Get(ctx, box, start, end, 1000); err == nil && len(p.Lines) == len(want) {
+		if p, err := h.Get(ctx, "acme", box, start, end, 1000); err == nil && len(p.Lines) == len(want) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -118,7 +118,7 @@ func TestHistoryPages(t *testing.T) {
 			if pages > 100 {
 				t.Fatalf("limit %d: does not end", limit)
 			}
-			p, err := h.Get(ctx, box, start, *next, limit)
+			p, err := h.Get(ctx, "acme", box, start, *next, limit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestLokiFails(t *testing.T) {
 		"closed":   func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
 	} {
 		s := httptest.NewServer(h)
-		_, err := NewHistory(s.URL).Get(context.Background(), "x", time.Now().Add(-time.Hour), time.Now(), 10)
+		_, err := NewHistory(s.URL).Get(context.Background(), "acme", "x", time.Now().Add(-time.Hour), time.Now(), 10)
 		if !errors.Is(err, ErrHistory) {
 			t.Errorf("%s: got %v", what, err)
 		}

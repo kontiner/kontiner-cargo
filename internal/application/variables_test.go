@@ -27,7 +27,7 @@ func secret(name, value string) SetVariable {
 func (f fixture) set(set ...SetVariable) (d *Deployment) {
 	f.Helper()
 	f.do(func(tx pgx.Tx) (err error) {
-		_, d, err = ChangeVariables(context.Background(), tx, f.fake, f.env, "web", set, nil)
+		_, d, err = ChangeVariables(context.Background(), tx, f.all, f.env, "web", set, nil)
 		return err
 	})
 	return d
@@ -146,7 +146,7 @@ func TestSecretsOfAFailedRequestAreDeleted(t *testing.T) {
 	ctx := context.Background()
 	stop := errors.New("stop")
 	err := pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-		_, _, err := ChangeVariables(ctx, tx, f.fake, f.env, "web", []SetVariable{secret("KEY", "x")}, nil)
+		_, _, err := ChangeVariables(ctx, tx, f.all, f.env, "web", []SetVariable{secret("KEY", "x")}, nil)
 		return errors.Join(err, stop)
 	})
 	if !errors.Is(err, stop) || f.secrets() != 1 {
@@ -263,7 +263,7 @@ func TestKontinerIsAwayWhenASecretIsSet(t *testing.T) {
 	ctx := context.Background()
 	f.fake.Fail(&sdk.APIError{Status: http.StatusBadGateway, Message: "away"})
 	err := pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-		_, _, err := ChangeVariables(ctx, tx, f.fake, f.env, "web", []SetVariable{secret("KEY", "x")}, nil)
+		_, _, err := ChangeVariables(ctx, tx, f.all, f.env, "web", []SetVariable{secret("KEY", "x")}, nil)
 		return err
 	})
 	if list, lerr := Variables(ctx, f.db, f.env, "web"); err == nil || lerr != nil || len(list) != 0 {
@@ -312,7 +312,7 @@ func TestVariablesForTheBuild(t *testing.T) {
 		"changes how BuildKit works": {Name: "BUILDKIT_SYNTAX", Value: new("hunter2"), Secret: new(false), Build: new(true)},
 	} {
 		err := pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
-			_, _, err := ChangeVariables(context.Background(), tx, f.fake, f.env, "web", []SetVariable{v}, nil)
+			_, _, err := ChangeVariables(context.Background(), tx, f.all, f.env, "web", []SetVariable{v}, nil)
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "cannot be for the build") || strings.Contains(err.Error(), "hunter2") {
@@ -324,7 +324,7 @@ func TestVariablesForTheBuild(t *testing.T) {
 	f.buildGets()
 	// Only to remove one is a change for the application too.
 	f.do(func(tx pgx.Tx) error {
-		_, d, err := ChangeVariables(context.Background(), tx, f.fake, f.env, "web", nil, []string{"API"})
+		_, d, err := ChangeVariables(context.Background(), tx, f.all, f.env, "web", nil, []string{"API"})
 		if d == nil {
 			t.Error("not deployed")
 		}

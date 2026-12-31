@@ -86,7 +86,7 @@ func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.
 	}
 	return h.apply(ctx, op, manifest, func() error {
 		// The next deployment tries it again, so this one did not fail.
-		if err := h.clean(ctx, in.Deployment); err != nil {
+		if err := h.clean(ctx, op.Tenant, in.Deployment); err != nil {
 			h.log.Warn("cannot delete unused Secrets", "operation", op.ID, "error", err)
 		}
 		return nil
@@ -105,7 +105,11 @@ func (h handler) applyDatabase(ctx context.Context, op operation.Operation) (ope
 // others. After it succeeded it calls then, which can be called again.
 func (h handler) apply(ctx context.Context, op operation.Operation, manifest string, then func() error) (operation.Step, error) {
 	if op.Progress == nil {
-		r, err := h.cluster.Apply(ctx, []byte(manifest), sdk.ApplyOptions{IdempotencyKey: op.ID})
+		tenant, err := h.cluster.Tenant(op.Tenant)
+		if err != nil {
+			return operation.Step{}, err
+		}
+		r, err := tenant.Apply(ctx, []byte(manifest), sdk.ApplyOptions{IdempotencyKey: op.ID})
 		if refused, why := invalid(err); refused {
 			return operation.Fail("Kontiner refused it: " + why), nil
 		}
@@ -153,8 +157,12 @@ func (h handler) deleteBox(ctx context.Context, op operation.Operation, forget f
 	if err := json.Unmarshal(op.Input, &in); err != nil {
 		return operation.Step{}, err
 	}
+	tenant, err := h.cluster.Tenant(op.Tenant)
+	if err != nil {
+		return operation.Step{}, err
+	}
 	if op.Progress == nil {
-		r, err := h.cluster.DeleteBox(ctx, in.Box, sdk.ActionOptions{IdempotencyKey: op.ID})
+		r, err := tenant.DeleteBox(ctx, in.Box, sdk.ActionOptions{IdempotencyKey: op.ID})
 		if err == nil {
 			return operation.Again(h.pause, rollout{r.OperationID}), nil
 		}
@@ -175,7 +183,7 @@ func (h handler) deleteBox(ctx context.Context, op operation.Operation, forget f
 			return operation.Step{}, errors.New("delete of Box " + in.Box + ": " + r.Phase + ": " + r.Reason)
 		}
 	}
-	if err := h.deleteSecrets(ctx, in.Box); err != nil {
+	if err := deleteSecrets(ctx, tenant, in.Box); err != nil {
 		return operation.Step{}, err
 	}
 	return operation.Done(), pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error { return forget(ctx, tx, in.Box) })
@@ -186,7 +194,11 @@ func (h handler) look(ctx context.Context, op operation.Operation) (*sdk.Result,
 	if err := json.Unmarshal(op.Progress, &p); err != nil {
 		return nil, err
 	}
-	return h.cluster.OperationResult(ctx, p.Operation)
+	tenant, err := h.cluster.Tenant(op.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	return tenant.OperationResult(ctx, p.Operation)
 }
 
 // invalid reports whether Kontiner will never accept the manifest, such as
@@ -222,7 +234,11 @@ func GetStatus(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster, 
 		return Status{}, err
 	}
 	s := Status{Instances: []Instance{}}
-	b, err := cluster.GetBox(ctx, a.box)
+	tenant, err := cluster.Tenant(e.Tenant)
+	if err != nil {
+		return s, err
+	}
+	b, err := tenant.GetBox(ctx, a.box)
 	if errors.Is(err, sdk.ErrNotFound) {
 		return s, nil // not deployed yet, or deleted
 	}

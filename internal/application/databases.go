@@ -130,7 +130,7 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e 
 		return Database{}, err
 	}
 
-	box := "cargo-" + name + "-" + strings.ToLower(rand.Text()[:12])
+	box := newBox(e.Tenant, name)
 	password := strings.ToLower(rand.Text())
 	// Some libraries want to use TLS if nothing is said, and PostgreSQL has no
 	// certificate here. Only the application can reach it.
@@ -161,10 +161,14 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e 
 		return Database{}, store.Inserted(err)
 	}
 	// Last, so that hardly anything can fail after it.
-	if _, err := cluster.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{variable: []byte(url)}}); err != nil {
+	tenant, err := cluster.Tenant(e.Tenant)
+	if err != nil {
 		return Database{}, err
 	}
-	if _, err := cluster.PutSecret(ctx, box, credentials, sdk.SecretUpdate{Values: map[string][]byte{"password": []byte(password)}}); err != nil {
+	if _, err := tenant.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{variable: []byte(url)}}); err != nil {
+		return Database{}, err
+	}
+	if _, err := tenant.PutSecret(ctx, box, credentials, sdk.SecretUpdate{Values: map[string][]byte{"password": []byte(password)}}); err != nil {
 		return Database{}, err
 	}
 	return GetDatabase(ctx, tx, e, name)

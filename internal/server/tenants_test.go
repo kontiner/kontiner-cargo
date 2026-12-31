@@ -2,11 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 )
@@ -25,6 +28,36 @@ const (
 	projectsPath     = "/v1/tenants/acme/projects"
 	environmentsPath = projectsPath + "/shop/environments"
 )
+
+// Each tenant is one in Kontiner too.
+func TestTenantInKontiner(t *testing.T) {
+	a := newAPI(t)
+	const make = "/v1/tenants"
+	a.all.Of("toko").Fail(&sdk.TransportError{Err: errors.New("no route")})
+	wantError(t, a.call("platform", "POST", make, `{"name":"toko"}`), http.StatusServiceUnavailable, CodeKontinerUnavailable)
+	a.want(404, "platform", "GET", make+"/toko", "") // so it can be tried again
+	a.all.Of("toko").Fail(nil)
+	a.want(201, "platform", "POST", make, `{"name":"toko"}`)
+	if !a.all.Of("toko").Made() || a.all.Of("warung").Made() {
+		t.Error("the tenant is not in Kontiner, or another one is")
+	}
+
+	// Someone uses Kontiner without Kontiner Cargo.
+	if _, err := a.all.Of("warung").Apply(t.Context(), []byte("kind: Box\nmetadata: {name: x}\n"), sdk.ApplyOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, a.call("platform", "POST", make, `{"name":"warung"}`), http.StatusConflict, CodeAlreadyExists)
+	a.want(404, "platform", "GET", make+"/warung", "")
+
+	// Kontiner has no such names.
+	for _, name := range []string{"a--b", "default"} {
+		wantError(t, a.call("platform", "POST", make, `{"name":"`+name+`"}`), http.StatusBadRequest, CodeInvalidRequest)
+	}
+
+	// Without a cluster there is nothing to make.
+	a.s.cluster = nil
+	a.want(201, "platform", "POST", make, `{"name":"later"}`)
+}
 
 func TestFromTenantToEnvironment(t *testing.T) {
 	a := newAPI(t)

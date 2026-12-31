@@ -51,7 +51,11 @@ func (s *Server) recentLogs(w http.ResponseWriter, r *http.Request, _ auth.Key) 
 	if s.cluster == nil {
 		return errNoCluster
 	}
-	recent, err := logs.GetRecent(r.Context(), s.cluster, box, int(limit), since)
+	tenant, err := s.cluster.Tenant(r.PathValue("tenant"))
+	if err != nil {
+		return err
+	}
+	recent, err := logs.GetRecent(r.Context(), tenant, box, int(limit), since)
 	return answer(w, recent, err)
 }
 
@@ -89,7 +93,7 @@ func (s *Server) logHistory(w http.ResponseWriter, r *http.Request, _ auth.Key) 
 	if s.history == nil {
 		return errNoHistory
 	}
-	page, err := s.history.Get(r.Context(), box, start, end, int(limit))
+	page, err := s.history.Get(r.Context(), r.PathValue("tenant"), box, start, end, int(limit))
 	return answer(w, page, err)
 }
 
@@ -121,7 +125,11 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, key auth.Key
 	}
 	defer s.streams.remove(tenant)
 
-	f := logs.NewFollower(s.cluster, box)
+	inKontiner, err := s.cluster.Tenant(tenant)
+	if err != nil {
+		return err
+	}
+	f := logs.NewFollower(inKontiner, box)
 	news, err := f.Next(r.Context(), int(tail))
 	if err != nil {
 		return err

@@ -10,7 +10,7 @@ The [plan](PLAN.md) has the design and the reasons. This file has the work, in t
 
 ## Order
 
-The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v0.1.79 on 2026-12-31). Stage 1 does not need them, so it can start now. **Nothing may be offered to customers before stage 2 is done:** until then nothing in Kontiner keeps tenants apart.
+The plan puts tenants in Kontiner first, and Kontiner has them since v0.1.80, as an experiment. Stage 1 did not need them. **Nothing may be offered to customers before stage 2 is tried on a real cluster:** until now the borders between tenants were only tested in a simulated network.
 
 ## Stage 1: what does not need tenants in Kontiner
 
@@ -36,10 +36,10 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ### Deploy
 
-- [~] **CARGO-7 Kontiner client.** Built; waits for CARGO-7.2. One small interface over the Go SDK, with a fake for tests. It uses an operator certificate on a test cluster only, until K-3. *Needs: CARGO-1.*
+- [~] **CARGO-7 Kontiner client.** Built; waits for CARGO-7.2. One small interface over the Go SDK, with a fake for tests. It used an operator certificate until CARGO-20. *Needs: CARGO-1.*
   - [x] **CARGO-7.1 [CHATGPT]** Confirm: stage 1 starts before Kontiner has tenants, with an operator certificate on a test cluster only. The plan says that Kontiner Cargo starts after tenants.
     - Yes. Start stage 1 on a test cluster only. Keep customer access closed through stage 2 and replace the operator certificate before onboarding.
-  - [ ] **CARGO-7.2** ([steps](TRIAL.md)) For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.79 does (`make contract`).
+  - [ ] **CARGO-7.2** ([steps](TRIAL.md)) For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.80 does (`make contract`).
 - [x] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
 - [x] **CARGO-9 Applications.** With limits for each copy; the limit of the Box itself comes with K-11 and CARGO-21. One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
   - [x] **CARGO-9.1 [CHATGPT]** Confirm: an application reserves all of its memory, but only a quarter of its CPU limit, so more applications fit on a node and share the CPU when it is busy. See `internal/application/manifest.go`.
@@ -99,7 +99,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ## Stage 2: changes in Kontiner
 
-This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the branch `fix/tenant-review`, which starts from that commit: [pull request 116](https://github.com/savana-id/kontiner/pull/116). **Merge that one, not `codex/cargo-stage-2` alone.** A merge to Kontiner's `main` is released automatically.
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Verification on a live cluster is still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the branch `fix/tenant-review`, which starts from that commit: [pull request 116](https://github.com/savana-id/kontiner/pull/116), merged and released in v0.1.80.
 
 - [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
 - [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
@@ -133,7 +133,8 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 
 ## Stage 3: the first version
 
-- [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. The Platform role cannot list volumes of the whole cluster, so the check for almost full volumes must ask per tenant. *Needs: CARGO-9, K-3, K-4, K-17, K-19.*
+- [~] **CARGO-20 Tenants in Kontiner.** Built; waits for CARGO-20.1. Kontiner Cargo uses the Platform role instead of the operator certificate, and makes each tenant in Kontiner too. Every call goes through a client for one tenant, so none can reach another. The check for almost full volumes asks per tenant. Boxes that were made before this, in the tenant `default`, are not found any more. *Needs: CARGO-9, K-3, K-4, K-17, K-19.*
+  - [ ] **CARGO-20.1 [CHATGPT]** Confirm two choices. (a) If the cluster already has a tenant with the name of a new one, and something is in it, the new one is refused. An empty one is used, with the quota that it has. This is only checked when the tenant is made, so not for one that was made before Kontiner was connected. (b) A deleted tenant stays in Kontiner, empty except for the volumes of its databases, which are kept (CARGO-13.1). Its name is never used again.
 - [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left, also how full each volume is. CPU counts with its full limit. *Needs: CARGO-20, K-5, K-11.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
 - [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. The guide says to restart Kontiner Cargo before the old certificate is revoked: a new certificate is used for new connections, but an open one keeps the old certificate. *Needs: CARGO-20.*

@@ -72,7 +72,7 @@ paths:
       operationId: createTenant
       tags: [Tenants]
       summary: Make a tenant
-      description: The name cannot change, and stays taken after the tenant is deleted. `default` is not allowed.
+      description: The name cannot change, and stays taken after the tenant is deleted. `default` is not allowed, nor is `--` in it. If somebody else uses a tenant with this name in the cluster, the answer is `already_exists`.
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"

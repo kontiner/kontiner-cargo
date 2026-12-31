@@ -23,18 +23,18 @@ All with Ubuntu 24.04 on amd64, in one private network. The sizes are estimates,
 On B:
 
 ```sh
-curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/savana-id/kontiner/releases/download/v0.1.79/install.sh | sudo sh -s -- master --version v0.1.79
+curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/savana-id/kontiner/releases/download/v0.1.80/install.sh | sudo sh -s -- master --version v0.1.80
 ```
 
 If B has several private addresses, add `--address` with the one that A and C reach. At the end it prints a command for a worker: run that on C. Then, on B:
 
 ```sh
 kt get nodes        # the worker must be Ready
-sudo kt master user create cargo --role operator --data-dir /var/lib/kontiner-master --out /root/cargo
+sudo kt master user create cargo --role platform --data-dir /var/lib/kontiner-master --out /root/cargo
 sudo tar -C /root/cargo -cf - ca.crt client.crt client.key > cargo-certs.tar && chmod 600 cargo-certs.tar
 ```
 
-Copy `cargo-certs.tar` to A with `scp`, and delete it on B. Whoever has it controls the cluster.
+Copy `cargo-certs.tar` to A with `scp`, and delete it on B. Whoever has it controls every tenant, but not the nodes.
 
 ## 3. Harbor, on A
 
