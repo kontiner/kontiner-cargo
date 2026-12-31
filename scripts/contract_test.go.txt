@@ -101,15 +101,12 @@ func TestCargoProgram(t *testing.T) {
 	want(201, "POST", "/v1/tenants/acme/projects", `{"name":"shop"}`)
 	want(201, "POST", "/v1/tenants/acme/projects/shop/environments", `{"name":"production"}`)
 	want(201, "POST", app, `{"name":"web","replicas":2}`)
-	deploy := func(digit string) {
+	var box string
+	follow := func(id string) {
 		t.Helper()
-		var d struct{ ID, State, Reason string }
-		b := want(202, "POST", app+"/web/deployments", `{"image":"registry.lab.example/web@sha256:`+strings.Repeat(digit, 64)+`"}`)
-		if err := json.Unmarshal([]byte(b), &d); err != nil {
-			t.Fatal(err)
-		}
+		var d struct{ State, Reason string }
 		eventually("the deployment ends", func() bool {
-			if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/deployments/"+d.ID, "")), &d); err != nil {
+			if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/deployments/"+id, "")), &d); err != nil {
 				t.Fatal(err)
 			}
 			return d.State == "succeeded" || d.State == "failed"
@@ -118,12 +115,45 @@ func TestCargoProgram(t *testing.T) {
 			t.Fatalf("got %+v", d)
 		}
 	}
+	deploy := func(digit string) {
+		t.Helper()
+		var d struct{ ID string }
+		b := want(202, "POST", app+"/web/deployments", `{"image":"registry.lab.example/web@sha256:`+strings.Repeat(digit, 64)+`"}`)
+		if err := json.Unmarshal([]byte(b), &d); err != nil {
+			t.Fatal(err)
+		}
+		follow(d.ID)
+	}
 	deploy("a")
+	operator := c.client(t, "test", ca.RoleOperator)
+	secrets := func(want int) {
+		t.Helper()
+		all, err := operator.ListBoxes(context.Background())
+		if err != nil || len(all) != 1 {
+			t.Fatalf("Boxes: %+v, %v", all, err)
+		}
+		box = all[0].Name
+		list, err := operator.ListSecrets(context.Background(), box)
+		if err != nil || len(list) != want {
+			t.Errorf("got %d Secrets, %v, want %d", len(list), err, want)
+		}
+	}
+	change := func(body string) {
+		t.Helper()
+		var r struct{ Deployment struct{ ID string } }
+		if err := json.Unmarshal([]byte(want(200, "PATCH", app+"/web/variables", body)), &r); err != nil {
+			t.Fatal(err)
+		}
+		follow(r.Deployment.ID)
+	}
+	change(`{"set":[{"name":"LOG_LEVEL","value":"info","secret":false},{"name":"API_KEY","value":"one","secret":true}]}`)
+	secrets(1)
+	change(`{"set":[{"name":"API_KEY","value":"two"}]}`)
+	secrets(1) // the old one is gone
 	deploy("b")
 	if b := want(200, "GET", app+"/web/status", ""); !strings.Contains(b, `"ready":2`) {
 		t.Errorf("status: %s", b)
 	}
-	operator := c.client(t, "test", ca.RoleOperator)
 	boxes := func() []sdk.BoxSummary {
 		t.Helper()
 		list, err := operator.ListBoxes(context.Background())
@@ -139,5 +169,8 @@ func TestCargoProgram(t *testing.T) {
 	eventually("the application is gone", func() bool { code, _ := call("GET", app+"/web", ""); return code == 404 })
 	if list := boxes(); len(list) != 0 {
 		t.Errorf("Boxes after the delete: %+v", list)
+	}
+	if list, err := operator.ListSecrets(context.Background(), box); err != nil || len(list) != 0 {
+		t.Errorf("Secrets after the delete: %+v, %v", list, err)
 	}
 }

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -25,6 +27,10 @@ func (s *Server) applicationRoutes() {
 	s.change("PATCH "+one, auth.SetLimits, "application.update", updateApplication)
 	s.change("DELETE "+one, auth.ManageProjects, "application.delete", s.deleteApplication)
 	s.handle("GET "+one+"/status", auth.ReadStatus, s.getApplicationStatus)
+
+	// The values of variables are for those who may change them.
+	s.handle("GET "+one+"/variables", auth.EditVariables, s.listVariables)
+	s.change("PATCH "+one+"/variables", auth.EditVariables, "application.variables", s.changeVariables)
 
 	s.handle("GET "+deployments, auth.ReadStatus, s.listDeployments)
 	s.change("POST "+deployments, auth.Deploy, "application.deploy", s.deploy)
@@ -96,6 +102,36 @@ func (s *Server) getApplicationStatus(w http.ResponseWriter, r *http.Request, _ 
 	}
 	status, err := application.GetStatus(r.Context(), s.db, s.cluster, environmentOf(r), r.PathValue("application"))
 	return answer(w, status, err)
+}
+
+func (s *Server) listVariables(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	list, err := application.Variables(r.Context(), s.db, environmentOf(r), r.PathValue("application"))
+	return answerList(w, "variables", list, err)
+}
+
+func (s *Server) changeVariables(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	var in struct {
+		Set    []application.SetVariable `json:"set"`
+		Remove []string                  `json:"remove"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	// The application is locked meanwhile.
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	name := r.PathValue("application")
+	list, d, err := application.ChangeVariables(ctx, tx, s.cluster, environmentOf(r), name, in.Set, in.Remove)
+	if list == nil {
+		list = []application.Variable{}
+	}
+	return result{status: http.StatusOK, target: targetOf(r, name), body: struct {
+		Variables  []application.Variable  `json:"variables"`
+		Deployment *application.Deployment `json:"deployment,omitempty"`
+	}{list, d}}, err
 }
 
 func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {

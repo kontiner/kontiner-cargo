@@ -451,6 +451,69 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/variables:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: listVariables
+      tags: [Applications]
+      summary: List the environment variables of an application
+      description: The values of secrets are not in the answer. Nobody can read them again.
+      x-roles: [platform, owner, developer]
+      responses:
+        "200":
+          description: The variables, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [variables]
+                properties:
+                  variables:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Variable"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: changeVariables
+      tags: [Applications]
+      summary: Set and remove environment variables
+      description: |
+        Variables that are not in the request stay. All changes of one request are one deployment, with the image of the
+        last one. If it fails, the version before goes on with its old values, and the new ones stay here for the next
+        deployment. An application that was never deployed gets them with its first deployment.
+      x-roles: [platform, owner, developer]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariableChange"
+      responses:
+        "200":
+          description: The variables as they are now, and the deployment that uses them, if there is one
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [variables]
+                properties:
+                  variables:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Variable"
+                  deployment:
+                    $ref: "#/components/schemas/Deployment"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/deployments:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -1071,6 +1134,46 @@ components:
           format: date-time
         current:
           $ref: "#/components/schemas/Deployment"
+    Variable:
+      type: object
+      required: [name, secret, updatedAt]
+      properties:
+        name:
+          type: string
+        secret:
+          type: boolean
+        value:
+          type: string
+          description: Missing for a secret
+        updatedAt:
+          type: string
+          format: date-time
+    VariableChange:
+      type: object
+      additionalProperties: false
+      description: At most 100 variables for an application, 50 of them secret, and 60 KiB together
+      properties:
+        set:
+          type: array
+          items:
+            type: object
+            required: [name, value]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                description: Not `PORT`, which is in the settings. A secret must not have the name of a variable that the image sets itself, or the deployment fails.
+              value:
+                type: string
+              secret:
+                type: boolean
+                description: Required for a new variable. If it is missing, an old one stays what it is.
+        remove:
+          type: array
+          items:
+            type: string
+          description: The names of variables
     NewDeployment:
       type: object
       additionalProperties: false

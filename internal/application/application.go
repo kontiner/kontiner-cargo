@@ -234,23 +234,40 @@ func Deploy(ctx context.Context, tx pgx.Tx, e Environment, name, image string) (
 		return Deployment{}, err
 	}
 	if image == "" {
-		err := tx.QueryRow(ctx, "SELECT image FROM deployments WHERE box = $1 ORDER BY seq DESC LIMIT 1", a.box).Scan(&image)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Deployment{}, input.Error("image is missing: there is no earlier deployment to take it from")
-		}
-		if err != nil {
+		if image, err = lastImage(ctx, tx, a); err != nil {
 			return Deployment{}, err
+		}
+		if image == "" {
+			return Deployment{}, input.Error("image is missing: there is no earlier deployment to take it from")
 		}
 	}
 	if len(image) > 500 || !imageRE.MatchString(image) {
 		return Deployment{}, input.Error("image must be like registry.example.com/shop/web@sha256:DIGEST, with an optional tag before the @")
 	}
-	manifest, err := manifest(a, image)
+	return deploy(ctx, tx, e, a, image)
+}
+
+// lastImage returns the image of the last deployment, or "" if there is none.
+// It can have failed, such as because of the setting that is changed now.
+func lastImage(ctx context.Context, tx pgx.Tx, a Application) (image string, err error) {
+	err = tx.QueryRow(ctx, "SELECT image FROM deployments WHERE box = $1 ORDER BY seq DESC LIMIT 1", a.box).Scan(&image)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	return image, err
+}
+
+func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image string) (Deployment, error) {
+	vars, err := variables(ctx, tx, a.box)
+	if err != nil {
+		return Deployment{}, err
+	}
+	manifest, err := manifest(a, image, vars)
 	if err != nil {
 		return Deployment{}, err
 	}
 	id := "dep_" + strings.ToLower(rand.Text())
-	op, err := operation.Start(ctx, tx, e.Tenant, deployKind, e.target(name), deployInput{id})
+	op, err := operation.Start(ctx, tx, e.Tenant, deployKind, e.target(a.Name), deployInput{id})
 	if err != nil {
 		return Deployment{}, err
 	}
@@ -288,10 +305,20 @@ func GetDeployment(ctx context.Context, db database.DB, e Environment, name, id 
 	return store.One[Deployment](ctx, db, deployments+" AND d.id = $2", a.box, id)
 }
 
-// Delete starts deleting an application, after the deployments that wait.
+// Delete starts deleting an application, after the deployments that wait. It
+// can be started again if it failed.
 func Delete(ctx context.Context, tx pgx.Tx, e Environment, name string) (operation.Operation, error) {
 	a, err := forChange(ctx, tx, e, name)
-	if err != nil {
+	if errors.Is(err, ErrDeleting) {
+		var active bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM operations WHERE tenant = $1 AND target = $2 AND kind = $3 AND finished_at IS NULL)",
+			e.Tenant, e.target(name), deleteKind).Scan(&active); err != nil {
+			return operation.Operation{}, err
+		}
+		if active {
+			return operation.Operation{}, ErrDeleting
+		}
+	} else if err != nil {
 		return operation.Operation{}, err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE applications SET deleting = true WHERE box = $1", a.box); err != nil {

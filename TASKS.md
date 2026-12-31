@@ -46,9 +46,10 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Yes. Per replica, request the full memory limit and 25% of the CPU limit (minimum 10m). Keep the full CPU limit for bursts and quota accounting.
   - [x] **CARGO-9.2 [CHATGPT]** Does the first version need applications that do not answer HTTP, such as a queue worker? Every deployment gets a readiness check, and Kontiner's is HTTP only, so such an application cannot be deployed now.
     - No. Require an HTTP readiness endpoint for v1 applications. A worker can expose an internal HTTP health endpoint. Defer workers without one until Kontiner supports another readiness check.
-- [ ] **CARGO-10 Variables.** Secret values as a Secret, others as a Config. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
+- [x] **CARGO-10 Variables.** Each secret value is a new Secret in Kontiner, and the others are in the manifest, so that a failed rollout goes back to the old values. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
 - [ ] **CARGO-11 Logs.** Recent logs as a stream, and older ones from Loki if it is installed. *Needs: CARGO-9.*
 - [ ] **CARGO-12 Rollback.** To one of the last five deploys. Automatic deploys stop after it, and `shareWith` is checked again. The answer says that the database is not restored. *Needs: CARGO-9.*
+  - [ ] **CARGO-12.1 [CHATGPT]** Which variables does a rollback use? Assumed until answered: the old image with the variables and settings of today, so that a password that was replaced does not come back. The other way, with the variables of that deployment, would need the old secret values of the last five deployments; now they are deleted as soon as a newer deployment succeeds.
 - [ ] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application. *Needs: CARGO-10.*
 - [ ] **CARGO-14 Webhooks to the website.** Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
 

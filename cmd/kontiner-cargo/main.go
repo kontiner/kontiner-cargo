@@ -56,7 +56,7 @@ func run() error {
 		if cluster, err = kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
 			return err
 		}
-		handlers = application.Handlers(db, cluster)
+		handlers = application.Handlers(db, log, cluster)
 	}
 
 	l, err := net.Listen("tcp", cfg.Listen)

@@ -81,8 +81,8 @@ Two separate products. They are not merged, and the portal keeps its name for no
 ## Environment variables
 
 - Each variable is marked as secret or not.
-- A secret value is stored as a Kontiner Secret, encrypted, and the API never returns it. It can only be replaced. Other values are stored as a Config, which can be read and edited.
-- The application gets both as variables, through `secretEnvFrom` and `configEnvFrom`. Changing one rolls out the application.
+- A secret value is stored as a Kontiner Secret, encrypted, and the API never returns it. It can only be replaced. Other values can be read and edited.
+- Changing one rolls out the application. If that fails, the version before goes on with its old values. For this, each change of a secret value makes a new Secret, read through `secretEnvFrom`, and the other values are in the manifest: a Config or a Secret that is changed in place would keep the new value.
 
 ## From push to running
 

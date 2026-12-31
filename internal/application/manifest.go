@@ -36,6 +36,10 @@ type variable struct {
 	Value string `yaml:"value"`
 }
 
+type secretRef struct {
+	Ref string `yaml:"ref"`
+}
+
 type probe struct {
 	Path string `yaml:"path"`
 	Port int    `yaml:"port"`
@@ -48,8 +52,9 @@ type workload struct {
 		Requests quantities `yaml:"requests"`
 		Limits   quantities `yaml:"limits"`
 	} `yaml:"resources"`
-	Env       []variable `yaml:"env"`
-	Readiness probe      `yaml:"readiness"`
+	Env           []variable  `yaml:"env"`
+	SecretEnvFrom []secretRef `yaml:"secretEnvFrom,omitempty"`
+	Readiness     probe       `yaml:"readiness"`
 }
 
 type service struct {
@@ -64,9 +69,19 @@ const web = "web"
 
 // manifest describes the Box of an application. The memory is reserved, and a
 // quarter of the CPU: more can be used while others do not need it.
-func manifest(a Application, image string) (string, error) {
+//
+// Variables are in the manifest and not in a Config, because a Config has only
+// its newest contents: a rollout that fails would not go back to the old ones.
+func manifest(a Application, image string, vars []Variable) (string, error) {
 	w := workload{Image: image, Replicas: a.Replicas, Readiness: probe{a.HealthPath, a.Port},
 		Env: []variable{{"PORT", strconv.Itoa(a.Port)}}}
+	for _, v := range vars {
+		if v.Secret {
+			w.SecretEnvFrom = append(w.SecretEnvFrom, secretRef{v.ref})
+		} else {
+			w.Env = append(w.Env, variable{v.Name, *v.Value})
+		}
+	}
 	memory := fmt.Sprintf("%dMi", a.MemoryMiB)
 	w.Resources.Requests = quantities{CPU: fmt.Sprintf("%dm", max(a.CPUMillis/4, 10)), Memory: memory}
 	w.Resources.Limits = quantities{CPU: fmt.Sprintf("%dm", a.CPUMillis), Memory: memory,

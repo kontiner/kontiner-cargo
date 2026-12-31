@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
 	"io"
@@ -59,7 +60,10 @@ func once(ctx context.Context, tx pgx.Tx, apiKey auth.Key, r *http.Request, do f
 		return stored{}, input.Error("the body is not valid: " + err.Error())
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	h := sha256.New()
+	// The body can hold a secret, so this is made with the API key, which the
+	// database does not have: nobody can use it to guess what was sent.
+	_, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	h := hmac.New(sha256.New, []byte(secret))
 	_, _ = io.WriteString(h, r.Method+" "+r.URL.EscapedPath()+"\n")
 	_, _ = h.Write(body)
 	request := h.Sum(nil)
