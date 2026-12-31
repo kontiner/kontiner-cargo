@@ -13,6 +13,9 @@ import (
 type Config struct {
 	// Listen is the address that the API listens on.
 	Listen string
+	// DatabaseURL is the address of PostgreSQL. It holds a password, so it must
+	// not be logged.
+	DatabaseURL string
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -34,6 +37,9 @@ func Load(getenv func(string) string) (Config, error) {
 			bad("KONTINER_CARGO_LISTEN", err)
 		}
 		c.Listen = v
+	}
+	if c.DatabaseURL = getenv("KONTINER_CARGO_DATABASE_URL"); c.DatabaseURL == "" {
+		bad("KONTINER_CARGO_DATABASE_URL", errors.New("must be set"))
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {

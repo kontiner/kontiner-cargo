@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/savana-id/kontiner-cargo/internal/config"
+	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/server"
 )
 
@@ -31,10 +32,16 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	db, err := database.Open(ctx, cfg.DatabaseURL, log)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
 	l, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	log.Info("listening", "address", l.Addr().String())
-	return server.New(log).Serve(ctx, l, cfg.StopTimeout)
+	return server.New(log, db.Ping).Serve(ctx, l, cfg.StopTimeout)
 }

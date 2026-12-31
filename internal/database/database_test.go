@@ -1,0 +1,169 @@
+package database
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+)
+
+func files(m map[string]string) fs.FS {
+	out := fstest.MapFS{"README.md": {Data: []byte("not a migration")}}
+	for name, sql := range m {
+		out[name] = &fstest.MapFile{Data: []byte(sql)}
+	}
+	return out
+}
+
+func connect(t *testing.T, url string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, sql string) (n int) {
+	t.Helper()
+	if err := pool.QueryRow(context.Background(), sql).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+var discard = slog.New(slog.DiscardHandler)
+
+const first = "CREATE TABLE a (id int); INSERT INTO a VALUES (1);"
+
+func TestOpenTwice(t *testing.T) {
+	url := dbtest.URL(t)
+	for range 2 {
+		pool, err := Open(context.Background(), url, discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool.Close()
+	}
+}
+
+func TestOnlyNewMigrationsRun(t *testing.T) {
+	pool := connect(t, dbtest.URL(t))
+	ctx := context.Background()
+	m := map[string]string{"0001_a.sql": first}
+	if err := migrate(ctx, pool, files(m), discard); err != nil {
+		t.Fatal(err)
+	}
+	m["0002_b.sql"] = "INSERT INTO a VALUES (2)"
+	if err := migrate(ctx, pool, files(m), discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM a"); n != 2 {
+		t.Errorf("%d rows, want 2", n)
+	}
+}
+
+func TestReplicasThatStartTogether(t *testing.T) {
+	url := dbtest.URL(t)
+	f := files(map[string]string{"0001_a.sql": "SELECT pg_sleep(0.2); " + first})
+	pools := make([]*pgxpool.Pool, 5)
+	for i := range pools {
+		pools[i] = connect(t, url)
+	}
+	var wg sync.WaitGroup
+	for _, pool := range pools {
+		wg.Go(func() {
+			if err := migrate(context.Background(), pool, f, discard); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := count(t, pools[0], "SELECT count(*) FROM a"); n != 1 {
+		t.Errorf("the migration ran %d times", n)
+	}
+}
+
+func TestFailureChangesNothing(t *testing.T) {
+	pool := connect(t, dbtest.URL(t))
+	err := migrate(context.Background(), pool, files(map[string]string{
+		"0001_a.sql": first,
+		"0002_b.sql": "INSERT INTO missing VALUES (1)",
+	}), discard)
+	if err == nil || !strings.Contains(err.Error(), "0002_b.sql") {
+		t.Fatalf("error does not name the migration: %v", err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"); n != 0 {
+		t.Errorf("%d tables are left", n)
+	}
+}
+
+func TestChangedMigrationIsRefused(t *testing.T) {
+	pool := connect(t, dbtest.URL(t))
+	ctx := context.Background()
+	if err := migrate(ctx, pool, files(map[string]string{"0001_a.sql": first}), discard); err != nil {
+		t.Fatal(err)
+	}
+	err := migrate(ctx, pool, files(map[string]string{"0001_a.sql": first + " "}), discard)
+	if err == nil || !strings.Contains(err.Error(), "0001_a.sql was changed") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestOlderVersionStillStarts(t *testing.T) {
+	pool := connect(t, dbtest.URL(t))
+	ctx := context.Background()
+	old := map[string]string{"0001_a.sql": first}
+	if err := migrate(ctx, pool, files(map[string]string{"0001_a.sql": first, "0002_b.sql": "SELECT 1"}), discard); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	if err := migrate(ctx, pool, files(old), slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "newer version") {
+		t.Errorf("no warning: %s", &logs)
+	}
+}
+
+func TestWrongFileNames(t *testing.T) {
+	for _, name := range []string{"1_a.sql", "0001-a.sql", "0002_a.sql"} {
+		if _, err := readMigrations(files(map[string]string{name: ""})); err == nil {
+			t.Errorf("%s is accepted", name)
+		}
+	}
+}
+
+func TestEmbeddedMigrationsAreValid(t *testing.T) {
+	f, err := fs.Sub(embedded, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readMigrations(f); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestErrorDoesNotShowThePassword(t *testing.T) {
+	for _, url := range []string{
+		"postgres://u:hunter2@127.0.0.1:1/x",
+		"postgres://u:hunter2@127.0.0.1:port/x",
+		"postgres://u:hunter2@127.0.0.1/x?sslmode=wrong",
+	} {
+		_, err := Open(context.Background(), url, discard)
+		if err == nil {
+			t.Errorf("%s: no error", url)
+		} else if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("the error shows the password: %v", err)
+		}
+	}
+}
