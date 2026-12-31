@@ -173,6 +173,23 @@ type Pushed struct {
 	NotDeployed string                  `json:"notDeployed,omitempty"`
 }
 
+// Variables returns the variables for a build that starts.
+func Variables(ctx context.Context, db *pgxpool.Pool, app *github.App, images *registry.Registry, token string) ([]application.BuildVariable, error) {
+	b, err := app.Verify(ctx, token, images.Audience())
+	if err != nil {
+		return nil, err
+	}
+	_, tenant, err := app.Owner(ctx, db, b)
+	if err != nil {
+		return nil, err
+	}
+	t, err := github.BuiltBy(ctx, db, tenant, b)
+	if err != nil {
+		return nil, err
+	}
+	return application.BuildVariables(ctx, db, t.Box)
+}
+
 // Reasons not to deploy an image.
 const (
 	deploysOff = "Automatic deploys were off."

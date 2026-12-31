@@ -731,6 +731,9 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Variable"
+                  notice:
+                    type: string
+                    description: For the user. Only there if a variable is for the build. It says who can read the values.
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -741,6 +744,11 @@ paths:
         Variables that are not in the request stay. All changes of one request are one deployment, with the image of the
         last one. If it fails, the version before goes on with its old values, and the new ones stay here for the next
         deployment. An application that was never deployed gets them with its first deployment.
+
+        With `build`, a variable is also there while the image is built, such as the address of an API for a frontend.
+        Its value can then be read in the image or the frontend, so a secret cannot have this. Warn the user. A build gets
+        the values when it starts, and this call starts none: push, or run the workflow again on GitHub. If only `build`
+        changes, nothing is deployed.
       x-roles: [platform, owner, developer]
       parameters:
         - $ref: "#/components/parameters/user"
@@ -764,6 +772,9 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Variable"
+                  notice:
+                    type: string
+                    description: For the user. Only there if a variable is for the build. It says who can read the values.
                   deployment:
                     $ref: "#/components/schemas/Deployment"
         default:
@@ -1819,12 +1830,15 @@ components:
           $ref: "#/components/schemas/Deployment"
     Variable:
       type: object
-      required: [name, secret, updatedAt]
+      required: [name, secret, build, updatedAt]
       properties:
         name:
           type: string
         secret:
           type: boolean
+        build:
+          type: boolean
+          description: Whether the build gets it too. Then its value can be read in the image.
         value:
           type: string
           description: Missing for a secret
@@ -1855,6 +1869,9 @@ components:
               secret:
                 type: boolean
                 description: Required for a new variable. If it is missing, an old one stays what it is.
+              build:
+                type: boolean
+                description: Whether the build gets it too. Not for a secret, nor for a name that starts with `BUILDKIT_`. If it is missing, an old variable stays what it is, and a new one is not for the build.
         remove:
           type: array
           items:

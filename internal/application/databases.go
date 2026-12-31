@@ -146,7 +146,7 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e 
 	if _, taken := now[variable]; taken {
 		return Database{}, input.Error("the application has a variable " + variable + ": remove it, or choose another name with variable")
 	}
-	if _, err := checkChange(now, []SetVariable{{Name: variable, Value: &url, Secret: new(true)}}, nil); err != nil {
+	if _, _, err := checkChange(now, []SetVariable{{Name: variable, Value: &url, Secret: new(true)}}, nil); err != nil {
 		return Database{}, fmt.Errorf("variable: %w", err)
 	}
 

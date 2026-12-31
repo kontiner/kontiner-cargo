@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -122,9 +123,31 @@ func (s *Server) getApplicationStatus(w http.ResponseWriter, r *http.Request, _ 
 	return answer(w, status, err)
 }
 
+// buildNotice is for the user, whenever a variable is for the build.
+const buildNotice = "Everyone who can read the image, or the frontend that is built, can read the values of the variables for the build. " +
+	"Do not put a secret there. A build gets them when it starts, so a new value needs a new build."
+
+// variableList has the notice only if it is about something in the list.
+type variableList struct {
+	Variables  []application.Variable  `json:"variables"`
+	Deployment *application.Deployment `json:"deployment,omitempty"`
+	Notice     string                  `json:"notice,omitempty"`
+}
+
+func newVariableList(list []application.Variable, d *application.Deployment) variableList {
+	out := variableList{Variables: list, Deployment: d}
+	if list == nil {
+		out.Variables = []application.Variable{}
+	}
+	if slices.ContainsFunc(list, func(v application.Variable) bool { return v.Build }) {
+		out.Notice = buildNotice
+	}
+	return out
+}
+
 func (s *Server) listVariables(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
 	list, err := application.Variables(r.Context(), s.db, environmentOf(r), r.PathValue("application"))
-	return answerList(w, "variables", list, err)
+	return answer(w, newVariableList(list, nil), err)
 }
 
 func (s *Server) changeVariables(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
@@ -143,13 +166,7 @@ func (s *Server) changeVariables(r *http.Request, _ auth.Key, tx pgx.Tx) (result
 	defer cancel()
 	name := r.PathValue("application")
 	list, d, err := application.ChangeVariables(ctx, tx, s.cluster, environmentOf(r), name, in.Set, in.Remove)
-	if list == nil {
-		list = []application.Variable{}
-	}
-	return result{status: http.StatusOK, target: targetOf(r, name), body: struct {
-		Variables  []application.Variable  `json:"variables"`
-		Deployment *application.Deployment `json:"deployment,omitempty"`
-	}{list, d}}, err
+	return result{status: http.StatusOK, target: targetOf(r, name), body: newVariableList(list, d)}, err
 }
 
 func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {

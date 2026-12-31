@@ -104,7 +104,7 @@ This was not tried with a real Harbor yet, only with a copy that has the rules o
 
 - The rules of the branch must let the App commit to it.
 - The versions of Railpack and `actions/checkout` are fixed in the workflow. After an update of Kontiner Cargo, send the same `PUT` again to get the new ones.
-- Variables of the application are not there during the build.
+- Only variables that are marked with `build` are there during the build: a Dockerfile gets each one that it names with `ARG`, and Railpack gives them to its commands. Their values can be read in the image or the frontend, so a secret cannot be marked. A changed value needs a new build: push, or run the workflow again on GitHub.
 - If a webhook of GitHub does not arrive, GitHub is asked after 10 minutes how the build goes.
 
-The steps were run with a Dockerfile and a registry on one computer. They were not run on GitHub yet, and no image was built with Railpack yet.
+The steps were run with a Dockerfile and with Railpack (a small Node.js application), and a registry on one computer. They were not run on GitHub yet.

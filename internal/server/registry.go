@@ -17,6 +17,13 @@ var errNoRegistry = errors.New("no registry is set")
 // registryRoutes are not under /v1: they are only for the workflow of a build,
 // which has a token of GitHub Actions instead of a key.
 func (s *Server) registryRoutes() {
+	s.mux.HandleFunc("POST /github/build-variables", s.build(func(ctx context.Context, w http.ResponseWriter, _ *http.Request, token string) error {
+		list, err := build.Variables(ctx, s.db, s.github, s.registry, token)
+		if err == nil {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		return answerList(w, "variables", list, err)
+	}))
 	s.mux.HandleFunc("POST /github/registry-login", s.build(func(ctx context.Context, w http.ResponseWriter, _ *http.Request, token string) error {
 		l, err := s.registry.Login(ctx, token)
 		if err == nil {
