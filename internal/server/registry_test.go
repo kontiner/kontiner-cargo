@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +27,7 @@ type registryAPI struct {
 // repository 70, siti/shop. 71 is not picked.
 func newRegistryAPI(t *testing.T) registryAPI {
 	a := registryAPI{newGitHubAPI(t), harbortest.New(t), nil}
-	images, err := registry.New(a.db, slog.New(slog.NewJSONHandler(a.logs, nil)), a.gh.App,
+	images, err := registry.New(a.db, a.s.log, a.gh.App, // one logger, so that only one writes at a time
 		registry.Settings{Audience: cargoURL, URL: "https://registry.example.com", User: harbortest.User, Password: harbortest.Password})
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +37,7 @@ func newRegistryAPI(t *testing.T) registryAPI {
 	a.gh.Install(7, githubtest.Installation{Account: "siti", Type: "User"})
 	a.gh.Pick(7, 70, "siti/shop")
 	a.relink("owner", "acme")
+	a.application("owner", "acme", "siti/shop", 7)
 	return a
 }
 
@@ -173,6 +173,13 @@ func TestOnlyRepositoriesOfTheTenant(t *testing.T) {
 			t.Errorf("%s: got %d %s", what, w.Code, w.Body)
 		}
 	}
+	a.gh.Pick(7, 72, "siti/blog")
+	refused("no application is built from it", "siti/blog", 72)
+	for _, ref := range []string{"refs/heads/other", "refs/tags/main", "main", ""} {
+		if w := a.post("login", a.token(map[string]any{"ref": ref}), ""); w.Code != http.StatusForbidden {
+			t.Errorf("the ref %q: got %d %s", ref, w.Code, w.Body)
+		}
+	}
 	refused("not picked", "siti/private", 71)
 	refused("another one with this name now", "siti/shop", 71)
 	a.gh.Install(8, githubtest.Installation{Account: "budi", Type: "User"})
@@ -184,6 +191,8 @@ func TestOnlyRepositoriesOfTheTenant(t *testing.T) {
 	a.want(204, "owner", "DELETE", installationsPath+"/7", "")
 	refused("unlinked", "siti/shop", 70)
 	a.relink("other-owner", "other")
+	refused("no application of the new tenant", "siti/shop", 70)
+	a.application("other-owner", "other", "siti/shop", 7)
 	if l := a.login(nil); l.Repository != "registry.example.com/cargo-other" {
 		t.Errorf("got %+v", l)
 	}
@@ -277,9 +286,6 @@ func TestHarborFails(t *testing.T) {
 
 func TestImagesOfTheTenantOnly(t *testing.T) {
 	a := newRegistryAPI(t)
-	a.want(201, "owner", "POST", projectsPath, `{"name":"shop"}`)
-	a.want(201, "owner", "POST", environmentsPath, `{"name":"production"}`)
-	a.want(201, "owner", "POST", appsPath, `{"name":"web"}`)
 	digest := "@sha256:" + strings.Repeat("a", 64)
 	for image, want := range map[string]int{
 		"registry.example.com/cargo-acme/web":                    202,

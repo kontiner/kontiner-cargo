@@ -35,6 +35,7 @@ type Build struct {
 	Repository   string // owner/name
 	RepositoryID int64
 	Run          string
+	Ref          string // such as refs/heads/main
 }
 
 // keys are the public keys of GitHub Actions. They change now and then.
@@ -114,6 +115,7 @@ func (a *App) Verify(ctx context.Context, token, forAudience string) (Build, err
 		RepositoryID string `json:"repository_id"`
 		RunID        string `json:"run_id"`
 		EventName    string `json:"event_name"`
+		Ref          string
 	}
 	b, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil || json.Unmarshal(b, &header) != nil || header.Alg != "RS256" {
@@ -147,7 +149,7 @@ func (a *App) Verify(ctx context.Context, token, forAudience string) (Build, err
 	case err != nil || id <= 0 || c.Jti == "" || c.RunID == "" || !repositoryRE.MatchString(c.Repository):
 		return refuse("claims are missing")
 	}
-	return Build{c.Jti, c.Repository, id, c.RunID}, nil
+	return Build{c.Jti, c.Repository, id, c.RunID, c.Ref}, nil
 }
 
 // Owner says to which installation and tenant the repository of a build

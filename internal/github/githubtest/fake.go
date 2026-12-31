@@ -13,10 +13,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +55,10 @@ type Fake struct {
 	down          bool
 	picked        map[string]repository // by name
 	keysAsked     int
+	files         map[string]string
+	writes        int
+	protected     bool
+	readOnly      bool
 }
 
 // The key takes a while to make, so all tests share it.
@@ -80,7 +86,7 @@ func New(t *testing.T) *Fake {
 	if err := os.WriteFile(file, pemKey, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}}
+	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}, files: map[string]string{}}
 	if f.App, err = github.New(github.Settings{Name: "cargo-test", ClientID: clientID, ClientSecret: clientSecret, PrivateKeyFile: file, WebhookSecret: webhookSecret}); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +100,8 @@ func New(t *testing.T) *Fake {
 	mux.HandleFunc("POST /app/installations/{id}/access_tokens", f.asApp(f.installationToken))
 	mux.HandleFunc("GET /installation/repositories", f.repos)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", f.asApp(f.repoInstallation))
+	mux.HandleFunc("GET /repos/{owner}/{repo}", f.repository)
+	mux.HandleFunc("/repos/{owner}/{repo}/contents/{path...}", f.contents)
 	mux.HandleFunc("GET /actions/.well-known/jwks", f.jwks)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -264,6 +272,7 @@ func (f *Fake) signed(r *http.Request) bool {
 func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Repositories []int64 `json:"repository_ids"`
+		Permissions  map[string]string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -277,7 +286,15 @@ func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply(w, 201, map[string]string{"token": fmt.Sprintf("ghs_%d", id)})
+	token := fmt.Sprintf("ghs_%d", id)
+	if in.Permissions["contents"] == "write" && in.Permissions["workflows"] == "write" {
+		if f.readOnly || len(in.Repositories) != 1 {
+			reply(w, 422, map[string]string{"message": "The permissions requested are not granted to this installation."})
+			return
+		}
+		token += fmt.Sprintf("_%d", in.Repositories[0])
+	}
+	reply(w, 201, map[string]string{"token": token})
 }
 
 func (f *Fake) repos(w http.ResponseWriter, r *http.Request) {
@@ -285,6 +302,16 @@ func (f *Fake) repos(w http.ResponseWriter, r *http.Request) {
 	i, ok := f.installations[id]
 	if !ok {
 		reply(w, 401, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	if len(i.Repos) == 0 {
+		var list []any
+		for _, name := range slices.Sorted(maps.Keys(f.picked)) {
+			if repo := f.picked[name]; repo.installation == id {
+				list = append(list, remote(name, repo))
+			}
+		}
+		reply(w, 200, map[string]any{"total_count": len(list), "repositories": page(r, list)})
 		return
 	}
 	reply(w, 200, map[string]any{"total_count": len(i.Repos), "repositories": page(r, i.Repos)})

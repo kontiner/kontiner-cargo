@@ -218,6 +218,13 @@ func forChange(ctx context.Context, tx pgx.Tx, e Environment, name string) (Appl
 	return a, err
 }
 
+// Lock keeps others from changing an application until the end of the
+// transaction, and returns the name of its Box.
+func Lock(ctx context.Context, tx pgx.Tx, e Environment, name string) (box string, err error) {
+	a, err := forChange(ctx, tx, e, name)
+	return a.box, err
+}
+
 // Update changes the settings with change, which gets the ones of now.
 func Update(ctx context.Context, tx pgx.Tx, e Environment, name string, change func(*Settings) error) (Application, error) {
 	a, err := forChange(ctx, tx, e, name)

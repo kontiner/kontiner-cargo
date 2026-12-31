@@ -61,7 +61,7 @@ Register one GitHub App for your installation of Kontiner Cargo. Customers see i
 
 - **Callback URL:** a page of your website, which gets the customer back. Turn on "Request user authorization (OAuth) during installation".
 - **Webhook URL:** `https://YOUR-CARGO/github/webhook`, with a random secret of at least 20 characters.
-- **Permissions:** only Metadata, to read, for now. Ask for no permission of the organization: then administrators of a repository can install the App too.
+- **Permissions:** Metadata to read, and Contents and Workflows to write, which puts the workflow that builds an application into its repository. A token to write is made for one repository at a time. Ask for no permission of the organization: then administrators of a repository can install the App too.
 
 | Setting | |
 |---|---|
@@ -87,3 +87,13 @@ Builds push to a [Harbor](https://goharbor.io), where each tenant gets a project
 This needs the GitHub App. In Harbor, set the default storage quota of a project: every tenant gets that one. On every worker, sign in with another robot that can only pull: `kt worker registry-login registry.example.com --username NAME --password-stdin`.
 
 This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0.
+
+### Builds from GitHub
+
+`PUT …/applications/{application}/repository` commits the workflow `.github/workflows/kontiner-cargo.PROJECT.ENVIRONMENT.APPLICATION.yml` to a branch. Every push to the branch then builds an image for `linux/amd64` on GitHub's runners, with the `Dockerfile` or with [Railpack](https://railpack.com), and pushes it as `PROJECT/ENVIRONMENT/APPLICATION:COMMIT`. Only the connected branch may push.
+
+- The rules of the branch must let the App commit to it.
+- The versions of Railpack and `actions/checkout` are fixed in the workflow. After an update of Kontiner Cargo, send the same `PUT` again to get the new ones.
+- Variables of the application are not there during the build.
+
+The steps were run with a Dockerfile and a registry on one computer. They were not run on GitHub yet, and no image was built with Railpack yet.

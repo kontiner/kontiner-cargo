@@ -59,7 +59,7 @@ func (s *Server) build(h func(ctx context.Context, w http.ResponseWriter, r *htt
 		case errors.Is(err, github.ErrInvalidToken):
 			writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Send a new token of GitHub Actions as \"Authorization: Bearer TOKEN\": "+err.Error()+".")
 		case errors.Is(err, github.ErrNotLinked):
-			writeError(w, http.StatusForbidden, CodeForbidden, "This repository is not linked to a tenant. Pick it in the GitHub App, and link that.")
+			writeError(w, http.StatusForbidden, CodeForbidden, "No application is built from this branch of the repository. Pick it in the GitHub App, link that, and connect the repository to an application.")
 		default:
 			s.fail(w, err)
 		}
