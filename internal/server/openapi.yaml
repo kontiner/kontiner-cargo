@@ -8,6 +8,7 @@ info:
     - Send an API key with every request, as `Authorization: Bearer KEY`. `x-roles` lists the roles that may make a request.
     - A platform key controls every tenant. Keep it on a server, and never send it to a browser.
     - Something that the key has no access to looks the same as something that does not exist: `404`.
+    - Requests are limited for each tenant, to 20 a second with a burst of 200. Above that the answer is `429`, with the header `Retry-After`.
     - Within `v1`, answers can get new fields, and errors new codes. Ignore the ones that you do not know. Anything that would break a client comes in a new version.
 servers:
   - url: /
@@ -1793,6 +1794,7 @@ components:
                       - `no_log_history` (501): the operator keeps no older logs
                       - `log_history_unavailable` (503): older logs cannot be read now
                       - `too_many_streams` (429): the tenant has too many open log streams
+                      - `too_many_requests` (429): the tenant sends too many. Wait as long as the header `Retry-After` says
                       - `cannot_roll_back` (409): the deployment is not one to roll back to
                       - `no_github` (501): the operator has set no GitHub App
                       - `github_unavailable` (503): GitHub cannot be reached now

@@ -38,7 +38,13 @@ type Server struct {
 
 	history *logs.History
 	streams streams
+	limits  limits
+	reading slots         // of older logs
+	hooks   slots         // webhooks of GitHub
 	logPoll time.Duration // between two looks for new lines
+
+	patience time.Duration // with a request that waits for a slot
+	bodyTime time.Duration // for a body to arrive
 }
 
 // New returns a server with all routes. It takes requests while the
@@ -47,7 +53,9 @@ type Server struct {
 // app or images is.
 func New(log *slog.Logger, db *pgxpool.Pool, cluster *link.Cluster, history *logs.History, app *github.App, images *registry.Registry) *Server {
 	s := &Server{log: log, db: db, cluster: cluster, github: app, registry: images, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{},
-		stop: make(chan struct{}), history: history, logPoll: 2 * time.Second}
+		stop: make(chan struct{}), history: history, logPoll: 2 * time.Second,
+		limits: limits{of: map[string]*usage{}, now: time.Now}, reading: make(slots, maxHistory), hooks: make(slots, maxWebhooks),
+		patience: 10 * time.Second, bodyTime: 30 * time.Second}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

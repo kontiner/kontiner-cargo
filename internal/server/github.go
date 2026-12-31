@@ -13,7 +13,6 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
@@ -75,14 +74,25 @@ func unlinkInstallation(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) 
 // maxWebhook is enough for an installation with thousands of repositories.
 const maxWebhook = 5 << 20
 
+func (s *Server) readWebhook(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if err := s.hooks.take(r.Context(), s.patience); err != nil {
+		return nil, err
+	}
+	defer s.hooks.give()
+	if err := readBody(w, r, maxWebhook, min(s.bodyTime, 10*time.Second)); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r.Body)
+}
+
 func (s *Server) receiveGitHub(w http.ResponseWriter, r *http.Request) {
 	if s.github == nil {
 		s.fail(w, errNoGitHub)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhook))
+	body, err := s.readWebhook(w, r)
 	if err != nil {
-		s.fail(w, input.Error("the body cannot be read, or is too large"))
+		s.fail(w, err)
 		return
 	}
 	// Before anything in it is read.

@@ -26,6 +26,7 @@ const (
 	CodeNoLogHistory          = "no_log_history"
 	CodeLogHistoryUnavailable = "log_history_unavailable"
 	CodeTooManyStreams        = "too_many_streams"
+	CodeTooManyRequests       = "too_many_requests"
 	CodeCannotRollBack        = "cannot_roll_back"
 	CodeNoGitHub              = "no_github"
 	CodeGitHubUnavailable     = "github_unavailable"

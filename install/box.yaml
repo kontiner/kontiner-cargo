@@ -22,11 +22,12 @@ spec:
   scaling: {mode: manual}
   resources:
     requests: {cpu: 100m, memory: 128Mi}
-    limits: {cpu: "1", memory: 512Mi, storage: 64Mi, pids: 256}
+    limits: {cpu: "1", memory: 1Gi, storage: 64Mi, pids: 256}
   env:
     # One file for each setting. Not secretEnvFrom: a command that kt exec
     # starts, such as platform-key, does not get those.
     - {name: KONTINER_CARGO_SETTINGS, value: /run/secrets/settings}
+    - {name: GOMEMLIMIT, value: 900MiB} # a bit less than the limit of memory above
     - {name: KONTINER_CARGO_KONTINER_CERTS, value: /run/secrets/kontiner}
   secrets:
     - {ref: settings, mountPath: /run/secrets/settings}

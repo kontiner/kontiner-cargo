@@ -1,6 +1,6 @@
 module github.com/savana-id/kontiner-cargo
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/getkin/kin-openapi v0.154.0

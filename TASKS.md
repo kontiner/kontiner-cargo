@@ -135,6 +135,8 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [~] **K-10 Describe the portal as a tool for operators.** Updated Kontiner’s `docs/portal.md`. The portal README and GitHub description remain open. *Needs: nothing.*
 - [ ] **K-20 Make a tenant only if it is missing.** `PUT …/quota` makes a tenant or replaces the quota of an existing one, and cannot be told which. Kontiner Cargo looks first and then writes, so a tenant that somebody else makes in between is taken over and loses its quota. Two installations of Kontiner Cargo on one cluster can do that to each other. Add a condition, such as `If-None-Match: *`, and to the Go SDK too. *Needs: nothing.*
 - [ ] **K-21 Say when the wildcard certificate is missing.** If it is missing, expired, or for another domain, an apply succeeds and the host is served with a certificate that browsers refuse. Only the master's log says so. Show it in the answer to an apply or in the Ingress, so that Kontiner Cargo can tell. *Needs: nothing.*
+- [ ] **K-22 Do not fetch images from private addresses for tenants.** A node connects to the host in the name of an image, also if that is in the private network of the cluster, and the reason of a failure is shown to the tenant. So a customer can find out which addresses and ports there answer. Read in the code of v0.1.80, not tried. Refuse private addresses after the name is looked up, as `internal/webhook/address.go` does here, except for hosts that an operator allows. *Needs: nothing.*
+- [ ] **K-23 Limit requests at the entrance.** Traefik can limit the requests and the connections of each client address, but an Ingress has no field for it. Kontiner Cargo limits only who has a valid key or token. *Needs: nothing.*
 
 ## Stage 3: the first version
 
@@ -165,12 +167,20 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
     - The project owner approved the [Apache License, Version 2.0](LICENSE), matching Kontiner.
   - [ ] **CARGO-23.3 Follow the guide on a real cluster.** Install, make a key, renew the certificate, update, and restore a backup. The tests apply the Box to the real master without running it, and run the image and its database in containers beside it.
 - [~] **CARGO-34 Retention of the activity log.** Entries older than a configurable time, 90 days by default, are deleted each day. Built, with `forever` for a hold; waits for CARGO-4.2. *Needs: CARGO-4, with the owner's answer to CARGO-4.2.*
-- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23, CARGO-34.*
+- [~] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23, CARGO-34.*
   - [x] **CARGO-24.1 [CHATGPT]** Does deployaja.id need an entrance that survives a lost node? Traefik on several nodes is built in Kontiner; Kontiner Cargo itself still runs on one node.
     - Yes. Use multiple Traefik nodes with failover and test loss of the active node. Cargo’s API still goes down if its single node fails.
+  - Built: the review of the code. It waits for the owner in 24.2 and 24.3, and for a real cluster in 24.4. It found no way from one tenant to the data of another. It found that one tenant, or anybody, could stop the API for all. Fixed, each with a test:
+    - A request whose body did not arrive held a connection to the database. A few of them stopped every tenant. Bodies are now read first, within 30 seconds.
+    - Requests had no limits. Now each tenant and each GitHub account of builds has its own. The README has the numbers.
+    - Six reads of older logs at once could need more memory than Kontiner Cargo had. One read can need 234 MiB. Now two run at once, and `install/box.yaml` gives 1 GiB.
+    - Anybody could make builds wait with tokens that name an unknown key, and use up the requests that GitHub allows the App with valid tokens of repositories that are not connected.
+    - Go 1.26.0 has 32 known vulnerabilities in what is used here. It is 1.26.12 now, and `make vuln` looks for new ones in CI.
   - [ ] **CARGO-24.2 [CHATGPT]** May customers who do not know each other share nodes? Kontiner's `SECURITY.md` advises against it.
     - No. Keep unrelated customers on separate clusters at launch pending an isolation review.
     - **Open, for the project owner:** this differs from the plan, in which tenants share one cluster. One cluster per customer changes what deployaja.id can sell and what it costs, and makes tenants in Kontiner (K-3 to K-6) less urgent for it. Decide before K-3 starts.
+  - [ ] **CARGO-24.3 [CHATGPT]** How does the registry survive the loss of a node? The guides put Harbor on one machine, with its PostgreSQL, Redis, and images on the disk of it. If that is lost, no build can push, and no application can start on a node that lacks its image. What runs goes on. Harbor on two machines needs a load balancer, a PostgreSQL and a Redis that fail over, and an S3 storage for the images. Assumption: customers at launch are few, and the provider has S3.
+  - [ ] **CARGO-24.4** Turn off the node with the entrance, and then the one with the registry, on a real cluster. A public application must stay reachable, and a build must push. *Needs: CARGO-24.3, and real machines.*
 - [ ] **CARGO-25 Accept the first version.** On a real cluster, a website connects a repository and shows the running application with its database, without anyone using `kt`. *Needs: every ticket above except K-7, K-8, and K-10.*
 
 ## Stage 4: after the first version
