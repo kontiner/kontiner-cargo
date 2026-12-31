@@ -1,0 +1,88 @@
+# Kontiner Cargo: tasks
+
+The [plan](PLAN.md) has the design and the reasons. This file has the work, in the order in which we do it: work from the top.
+
+- **Status:** `[ ]` to do, `[~]` in progress, `[x]` done.
+- **Needs** names the tickets that must be done first. `K-…` tickets are changes in [Kontiner](https://github.com/savana-id/kontiner) itself.
+- Each ticket has its own branch, named after it, such as `feat/cargo-1-server`. It merges into `work/local`. `work/local` merges into `main` when development is done.
+- Numbers never change. A new ticket gets the next free number, wherever it stands in the list.
+
+## Order
+
+The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v0.1.79 on 2026-12-31). Stage 1 does not need them, so it can start now. **Nothing may be offered to customers before stage 2 is done:** until then nothing in Kontiner keeps tenants apart.
+
+## Stage 1: what does not need tenants in Kontiner
+
+### Base
+
+- [ ] **CARGO-1 Server.** A Go program with settings from the environment, health checks, a clean stop, and errors with a stable code and a message. CI runs format, vet, tests, and build. *Needs: nothing.*
+- [ ] **CARGO-2 Database.** PostgreSQL with migrations that are safe when two replicas start at once. Tests run on a real PostgreSQL. *Needs: CARGO-1.*
+- [ ] **CARGO-3 Keys and roles.** A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
+- [ ] **CARGO-4 Activity log.** Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
+- [ ] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
+- [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. *Needs: CARGO-3, CARGO-4, CARGO-5.*
+
+### Deploy
+
+- [ ] **CARGO-7 Kontiner client.** One small interface over the Go SDK, with a fake for tests. It uses an operator certificate on a test cluster only, until K-3. *Needs: CARGO-1.*
+- [ ] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
+- [ ] **CARGO-9 Applications.** One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
+- [ ] **CARGO-10 Variables.** Secret values as a Secret, others as a Config. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
+- [ ] **CARGO-11 Logs.** Recent logs as a stream, and older ones from Loki if it is installed. *Needs: CARGO-9.*
+- [ ] **CARGO-12 Rollback.** To one of the last five deploys. Automatic deploys stop after it, and `shareWith` is checked again. The answer says that the database is not restored. *Needs: CARGO-9.*
+- [ ] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application. *Needs: CARGO-10.*
+- [ ] **CARGO-14 Webhooks to the website.** Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
+
+### GitHub
+
+- [ ] **CARGO-15 GitHub App.** Link an installation to a tenant with a value that works once. Check the signature of every webhook. Refuse an installation of another tenant. *Needs: CARGO-6.*
+- [ ] **CARGO-16 Registry access.** Decide first whether open source Harbor accepts GitHub's OIDC token; if not, check the token and create a short-lived robot account. One Harbor project per tenant, with a quota. A repository pushes only to its own tenant's images. *Needs: CARGO-15.*
+- [ ] **CARGO-17 Workflow file.** Written to the repository. It builds with the Dockerfile, or with Railpack without one, and pushes an image tagged with the commit. *Needs: CARGO-15, CARGO-16.*
+- [ ] **CARGO-18 From push to running.** A finished build deploys its digest. The API gives the status of the build, with a link to its log, and the result of the rollout. *Needs: CARGO-9, CARGO-14, CARGO-17.*
+- [ ] **CARGO-19 Image retention.** Keep the last five images of each application and the one in use. *Needs: CARGO-12, CARGO-16.*
+
+## Stage 2: changes in Kontiner
+
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. It can go on beside stage 1.
+
+- [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
+- [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
+- [ ] **K-3 Tenants: names, then roles.** With the Platform role. Kontiner's plan has two decisions open: how names are stored, and when to start. *Needs: nothing.*
+- [ ] **K-4 Tenants: network.** No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
+- [ ] **K-5 Tenants: quotas.** *Needs: K-3.*
+- [ ] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/savana-id/kontiner/pull/113)). *Needs: K-3.*
+- [ ] **K-7 Labels on a Box.** For project and environment. Until then only Kontiner Cargo's database knows them. *Needs: nothing.*
+- [ ] **K-8 A Job without a schedule.** For example for database migrations. *Needs: nothing.*
+- [ ] **K-9 Certificates from Let's Encrypt.** With a wildcard certificate, so decide first which DNS provider comes first. *Needs: nothing.*
+- [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
+
+## Stage 3: the first version
+
+- [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
+- [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5.*
+- [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
+- [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate, and a guide. *Needs: CARGO-20.*
+- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23.*
+- [ ] **CARGO-25 Accept the first version.** On a real cluster, a website connects a repository and shows the running application with its database, without anyone using `kt`. *Needs: every ticket above except K-7, K-8, and K-10.*
+
+## Stage 4: after the first version
+
+- [ ] **CARGO-26 MCP.** The same actions with a tenant key; a platform key is refused. *Needs: CARGO-25.*
+- [ ] **CARGO-27 Two calls for risky actions in MCP.** The first says what will happen and returns a code; the second does only that. Logs and repository content are marked as untrusted. *Needs: CARGO-26. Release them together.*
+- [ ] **CARGO-28 Templates.** Versioned catalogs, fields to ask for, Secrets to generate, and images by digest. *Needs: CARGO-25.*
+- [ ] **CARGO-29 Shared services.** Choose a Redis or database that already runs in the environment. *Needs: CARGO-28.*
+- [ ] **CARGO-30 Docker Compose import.** Refuses what is unsafe, and warns about root and port 80 before it applies anything. *Needs: CARGO-28.*
+- [ ] **CARGO-31 Preview deployments.** One Box per pull request with a new, empty database and a limit on how many run. Deleted when it closes. *Needs: CARGO-25; K-8 for a seed script.*
+- [ ] **CARGO-32 Customers' own domains.** A TXT record proves ownership before a certificate is made. *Needs: CARGO-25.*
+- [ ] **CARGO-33 Usage report.** CPU, memory, and disk per tenant, added up per hour and kept here. *Needs: CARGO-25.*
+
+## To decide
+
+| Question | Before |
+|---|---|
+| Does open source Harbor accept GitHub's OIDC token? | CARGO-16 |
+| Is a registry on one node acceptable? | CARGO-16 |
+| Which DNS provider comes first for the wildcard certificate? | K-9 |
+| How is Kontiner Cargo's own certificate stored and renewed? | CARGO-23 |
+| Does deployaja.id need an entrance that survives a lost node? Traefik on several nodes is built in Kontiner; Kontiner Cargo itself still runs on one node. | CARGO-24 |
+| An own builder, for repositories outside GitHub? | Not planned yet |
