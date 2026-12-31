@@ -72,6 +72,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *
 	s.databaseRoutes()
 	s.githubRoutes()
 	s.registryRoutes()
+	s.sourceRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
 	s.operationRoutes()

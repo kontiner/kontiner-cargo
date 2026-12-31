@@ -39,11 +39,13 @@ func (r *Registry) Login(ctx context.Context, token string) (Login, error) {
 		return Login{}, err
 	}
 	l := Login{Registry: r.host, Repository: r.host + "/" + Project(tenant)}
-	// Only while it is still linked. Whoever unlinks it later ends this row.
-	err = r.db.QueryRow(ctx, `INSERT INTO registry_logins (token, tenant, installation, repository, run, expires_at)
-		SELECT $1, tenant, id, $4, $5, now() + $6 FROM (
-			SELECT tenant, id FROM github_installations WHERE id = $3 AND tenant = $2 AND NOT suspended FOR SHARE) i
-		RETURNING expires_at`, b.Token, tenant, installation, b.RepositoryID, b.Run, lifetime).Scan(&l.ExpiresAt)
+	// Only while it is still linked, and an application of the tenant is built
+	// from this branch. Whoever unlinks or disconnects it later ends this row.
+	err = r.db.QueryRow(ctx, `INSERT INTO registry_logins (token, tenant, installation, repository, ref, run, expires_at)
+		SELECT $1, tenant, id, $4, $7, $5, now() + $6 FROM (
+			SELECT tenant, id FROM github_installations WHERE id = $3 AND tenant = $2 AND NOT suspended
+				AND EXISTS (SELECT FROM sources WHERE tenant = $2 AND repository_id = $4 AND 'refs/heads/' || branch = $7 FOR SHARE) FOR SHARE) i
+		RETURNING expires_at`, b.Token, tenant, installation, b.RepositoryID, b.Run, lifetime, b.Ref).Scan(&l.ExpiresAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return Login{}, github.ErrNotLinked

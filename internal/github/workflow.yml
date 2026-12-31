@@ -1,0 +1,82 @@
+# Made by Kontiner Cargo. Changes in this file are lost when it is written again.
+name: Deploy @@NAME@@
+
+on:
+  push:
+    branches: ["@@BRANCH@@"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # to prove to Kontiner Cargo which repository this is
+
+concurrency:
+  group: kontiner-cargo/@@NAME@@/${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_URL: "@@CARGO@@"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and push
+        id: push
+        env:
+          DIRECTORY: "@@DIRECTORY@@"
+          IMAGE: "@@NAME@@"
+          RAILPACK: "0.46.2"
+          RAILPACK_SHA256: "95342c705a29a0bed31108d03726dbdfb9d4e128464926e13430ce2cf3ebca6c"
+          RAILPACK_FRONTEND: "ghcr.io/railwayapp/railpack-frontend:v0.46.2@sha256:89ecf01c32063c9b554e775e6dd47e35bc27f8645edb00350d6ed1caf0585a0a"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$DIRECTORY"
+          docker buildx inspect kontiner-cargo >/dev/null 2>&1 || docker buildx create --name kontiner-cargo --driver docker-container >/dev/null
+          build=(docker buildx build --builder kontiner-cargo --platform linux/amd64 --provenance=false)
+          if [ -f Dockerfile ]; then
+            build+=(--file Dockerfile)
+          else
+            echo "There is no Dockerfile, so Railpack finds out how to build this."
+            name="railpack-v$RAILPACK-x86_64-unknown-linux-musl.tar.gz"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name" "https://github.com/railwayapp/railpack/releases/download/v$RAILPACK/$name"
+            echo "$RAILPACK_SHA256  $RUNNER_TEMP/$name" | sha256sum --check --quiet
+            mkdir -p "$RUNNER_TEMP/railpack"
+            tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP/railpack"
+            "$RUNNER_TEMP/railpack/railpack" prepare . --plan-out "$RUNNER_TEMP/railpack-plan.json"
+            build+=(--build-arg "BUILDKIT_SYNTAX=$RAILPACK_FRONTEND" --file "$RUNNER_TEMP/railpack-plan.json")
+          fi
+          "${build[@]}" --output type=cacheonly .
+
+          # Only now, so that the permission to push is as short as possible.
+          token=$(curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CARGO_URL" | jq -r .value)
+          status=$(curl -sS -o "$RUNNER_TEMP/login.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$CARGO_URL/github/registry-login")
+          if [ "$status" != 200 ]; then
+            echo "::error::Kontiner Cargo gives no permission to push: $(jq -r '.error.message // empty' "$RUNNER_TEMP/login.json" 2>/dev/null || true) ($status)"
+            exit 1
+          fi
+          login() { jq -r ".$1" "$RUNNER_TEMP/login.json"; }
+          echo "::add-mask::$(login password)"
+          { echo "registry=$(login registry)"; echo "username=$(login username)"; } >>"$GITHUB_OUTPUT"
+          login password | docker login "$(login registry)" --username "$(login username)" --password-stdin
+          repository=$(login repository)
+          rm "$RUNNER_TEMP/login.json"
+          "${build[@]}" --tag "$repository/$IMAGE:$GITHUB_SHA" --push .
+
+      - name: Give the permission back
+        if: always() && steps.push.outputs.username != ''
+        env:
+          REGISTRY: ${{ steps.push.outputs.registry }}
+          USERNAME: ${{ steps.push.outputs.username }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker logout "$REGISTRY"
+          token=$(curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CARGO_URL" | jq -r .value)
+          jq -n --arg username "$USERNAME" '{username: $username}' |
+            curl -fsS --retry 3 -X POST -H "Authorization: Bearer $token" --data-binary @- "$CARGO_URL/github/registry-logout"

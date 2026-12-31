@@ -154,7 +154,9 @@ func (s *Sender) next(ctx context.Context) (bool, error) {
 	case ctx.Err() != nil: // stopping: not the fault of the website
 		_, err = s.db.Exec(save, "UPDATE webhooks SET lease = NULL, leased_until = NULL WHERE id = $1 AND lease = $2", e.id, lease)
 	case time.Since(e.created) > s.giveUp:
-		log.Error("webhook given up", "error", failed)
+		var body struct{ Data struct{ Tenant string } }
+		_ = json.Unmarshal([]byte(e.body), &body) // made here
+		log.Error("webhook given up", "tenant", body.Data.Tenant, "error", failed)
 		_, err = s.db.Exec(save, "DELETE FROM webhooks WHERE id = $1 AND lease = $2", e.id, lease)
 	default:
 		log.Warn("webhook not sent", "error", failed)

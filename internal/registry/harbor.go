@@ -73,6 +73,9 @@ func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, s Settings) (*Regi
 	return &Registry{API: s.URL, s: s, host: strings.ToLower(u.Host), db: db, log: log, app: app, client: &http.Client{Timeout: 10 * time.Second}}, nil
 }
 
+// Audience is the address that builds get their permission from.
+func (r *Registry) Audience() string { return r.s.Audience }
+
 // Project is the name of the project of a tenant. Harbor allows no "--",
 // which the name of a tenant can have.
 func Project(tenant string) string {

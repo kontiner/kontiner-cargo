@@ -13,6 +13,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 func (s *Server) applicationRoutes() {
@@ -96,7 +97,20 @@ func (s *Server) deleteApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (resu
 		return result{}, errNoCluster
 	}
 	name := r.PathValue("application")
+	box, err := application.Box(r.Context(), tx, environmentOf(r), name)
+	if err != nil {
+		return result{}, err
+	}
 	op, err := application.Delete(r.Context(), tx, environmentOf(r), name)
+	if err != nil {
+		return result{}, err
+	}
+	// The builds end too. GitHub must not keep anybody from deleting it.
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if _, err := s.github.Disconnect(ctx, tx, r.PathValue("tenant"), box); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return result{}, err
+	}
 	return result{status: http.StatusAccepted, body: op, target: targetOf(r, name)}, err
 }
 
