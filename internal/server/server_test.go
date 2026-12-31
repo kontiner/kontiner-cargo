@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -16,7 +17,7 @@ import (
 
 func newTest() (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return New(slog.New(slog.NewJSONHandler(&logs, nil))), &logs
+	return New(slog.New(slog.NewJSONHandler(&logs, nil)), func(context.Context) error { return nil }), &logs
 }
 
 func do(s *Server, method, path string) *httptest.ResponseRecorder {
@@ -55,6 +56,17 @@ func TestHealth(t *testing.T) {
 	}
 	if w := do(s, "GET", "/readyz"); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("/readyz while stopping: %d", w.Code)
+	}
+}
+
+func TestNotReady(t *testing.T) {
+	s := New(slog.New(slog.DiscardHandler), func(context.Context) error { return errors.New("db at 10.0.0.1 is down") })
+	w := do(s, "GET", "/readyz")
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "10.0.0.1") {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "GET", "/healthz"); w.Code != http.StatusOK {
+		t.Errorf("/healthz: %d", w.Code)
 	}
 }
 
