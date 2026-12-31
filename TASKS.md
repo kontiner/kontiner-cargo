@@ -20,7 +20,9 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
   - [x] **CARGO-1.1 [CHATGPT]** Confirm: the program speaks plain HTTP inside the cluster, and Traefik handles HTTPS in front of it.
     - Yes for the isolated test cluster. Terminate HTTPS at Traefik and restrict the HTTP listener to Traefik and health probes.
 - [x] **CARGO-2 Database.** PostgreSQL with migrations that are safe when two replicas start at once. Tests run on a real PostgreSQL. *Needs: CARGO-1.*
-- [ ] **CARGO-3 Keys and roles.** A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
+- [~] **CARGO-3 Keys and roles.** Built; waits for CARGO-3.1 and CARGO-3.2. A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
+  - [ ] **CARGO-3.1 [CHATGPT]** Confirm: an owner key may make and revoke keys of its own tenant, also other owner keys. The plan gives an owner "everything in one tenant", but names making tenant keys only for the platform key. Assumed until answered.
+  - [ ] **CARGO-3.2 [CHATGPT]** Confirm: a developer key may read variables that are not secret, but not create or delete projects and applications. A viewer key may not read variables at all. Assumed until answered; the table is in `internal/auth/roles.go`.
 - [ ] **CARGO-4 Activity log.** Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
 - [ ] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
 - [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. *Needs: CARGO-3, CARGO-4, CARGO-5.*

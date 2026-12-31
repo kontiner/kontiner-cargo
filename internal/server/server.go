@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"sync/atomic"
 	"time"
+
+	"github.com/savana-id/kontiner-cargo/internal/auth"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -19,13 +21,14 @@ const requestIDHeader = "X-Request-Id"
 type Server struct {
 	log      *slog.Logger
 	mux      *http.ServeMux
+	keys     *auth.Keys
 	stopping atomic.Bool
 }
 
 // New returns a server with all routes. It takes requests while ready returns
 // no error, such as when the database answers.
-func New(log *slog.Logger, ready func(context.Context) error) *Server {
-	s := &Server{log: log, mux: http.NewServeMux()}
+func New(log *slog.Logger, ready func(context.Context) error, keys *auth.Keys) *Server {
+	s := &Server{log: log, keys: keys, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -43,6 +46,7 @@ func New(log *slog.Logger, ready func(context.Context) error) *Server {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	s.keyRoutes()
 	return s
 }
 
