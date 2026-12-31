@@ -82,6 +82,7 @@ Two separate products. They are not merged, and the portal keeps its name for no
 
 - Each variable is marked as secret or not.
 - A secret value is stored as a Kontiner Secret, encrypted, and the API never returns it. It can only be replaced. Other values can be read and edited.
+- A variable that is not a secret can be marked for the build, such as the address of an API for a frontend. Its value can then be read in the image, and the API says so.
 - Changing one rolls out the application. If that fails, the version before goes on with its old values. For this, each change of a secret value makes a new Secret, read through `secretEnvFrom`, and the other values are in the manifest: a Config or a Secret that is changed in place would keep the new value.
 
 ## From push to running

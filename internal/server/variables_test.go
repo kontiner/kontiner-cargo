@@ -20,7 +20,7 @@ func TestVariables(t *testing.T) {
 	if first.Code != 200 || !strings.Contains(first.Body.String(), `"deployment":{"id":"dep_`) || first.Body.String() != again.Body.String() {
 		t.Errorf("%d %s, then %s", first.Code, first.Body, again.Body)
 	}
-	if b := a.want(200, "developer", "GET", path, ""); !strings.Contains(b, `"value":"info"`) || !strings.Contains(b, `"name":"KEY","secret":true,"updatedAt"`) {
+	if b := a.want(200, "developer", "GET", path, ""); !strings.Contains(b, `"value":"info"`) || !strings.Contains(b, `"name":"KEY","secret":true,"build":false,"updatedAt"`) {
 		t.Errorf("got %s", b)
 	}
 	w := a.call("owner", "PATCH", path, `{"set":[{"name":"NEW","value":"`+value+`"}]}`)

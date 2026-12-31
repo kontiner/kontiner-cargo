@@ -17,8 +17,12 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
-func plain(name, value string) SetVariable  { return SetVariable{name, &value, new(false)} }
-func secret(name, value string) SetVariable { return SetVariable{name, &value, new(true)} }
+func plain(name, value string) SetVariable {
+	return SetVariable{Name: name, Value: &value, Secret: new(false)}
+}
+func secret(name, value string) SetVariable {
+	return SetVariable{Name: name, Value: &value, Secret: new(true)}
+}
 
 func (f fixture) set(set ...SetVariable) (d *Deployment) {
 	f.Helper()
@@ -241,14 +245,14 @@ func TestWrongVariables(t *testing.T) {
 		"too long":      {[]SetVariable{secret("A", strings.Repeat("hunter2", 9000))}, nil, "bytes"},
 		"long together": {many(20, plain, strings.Repeat("x", 4000)), nil, "bytes"},
 	} {
-		_, err := checkChange(now, c.set, c.remove)
+		_, _, err := checkChange(now, c.set, c.remove)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", what, err, c.want)
 		} else if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: shows a value: %v", what, err)
 		}
 	}
-	changed, err := checkChange(now, []SetVariable{{Name: "S", Value: new("y")}, {Name: "OLD", Value: new("x")}}, nil)
+	changed, _, err := checkChange(now, []SetVariable{{Name: "S", Value: new("y")}, {Name: "OLD", Value: new("x")}}, nil)
 	if err != nil || !slices.ContainsFunc(changed, func(v SetVariable) bool { return v.Name == "S" && *v.Secret }) || len(changed) != 1 {
 		t.Errorf("got %+v, %v", changed, err)
 	}
@@ -265,4 +269,65 @@ func TestKontinerIsAwayWhenASecretIsSet(t *testing.T) {
 	if list, lerr := Variables(ctx, f.db, f.env, "web"); err == nil || lerr != nil || len(list) != 0 {
 		t.Errorf("%v, %v, %+v", err, lerr, list)
 	}
+}
+
+func forBuild(name, value string) SetVariable {
+	return SetVariable{Name: name, Value: &value, Secret: new(false), Build: new(true)}
+}
+
+func (f fixture) buildGets(want ...BuildVariable) {
+	f.Helper()
+	got, err := BuildVariables(context.Background(), f.db, f.app().box)
+	if err != nil || !slices.Equal(got, want) {
+		f.Errorf("the build gets %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestVariablesForTheBuild(t *testing.T) {
+	f := setup(t)
+	f.set(plain("LEVEL", "info"), secret("KEY", "one"), forBuild("API", "https://a.example.com"))
+	f.buildGets(BuildVariable{"API", "https://a.example.com"})
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	if got := f.gets(); got["API"] != "https://a.example.com" { // the application gets it too
+		t.Errorf("got %v", got)
+	}
+
+	// Nothing changes for the application that runs.
+	if d := f.set(SetVariable{Name: "LEVEL", Value: new("info"), Build: new(true)}); d != nil {
+		t.Errorf("deployed: %+v", d)
+	}
+	f.buildGets(BuildVariable{"API", "https://a.example.com"}, BuildVariable{"LEVEL", "info"})
+	// A new value alone keeps the mark.
+	d := f.set(SetVariable{Name: "API", Value: new("https://b.example.com")}, SetVariable{Name: "LEVEL", Value: new("info"), Build: new(false)})
+	if d == nil {
+		t.Fatal("not deployed")
+	}
+	f.wait(*d, operation.Succeeded)
+	f.buildGets(BuildVariable{"API", "https://b.example.com"})
+
+	for name, v := range map[string]SetVariable{
+		"a new secret":               {Name: "NEW", Value: new("hunter2"), Secret: new(true), Build: new(true)},
+		"an old secret":              {Name: "KEY", Value: new("hunter2"), Build: new(true)},
+		"becomes a secret":           {Name: "API", Value: new("hunter2"), Secret: new(true)},
+		"changes how BuildKit works": {Name: "BUILDKIT_SYNTAX", Value: new("hunter2"), Secret: new(false), Build: new(true)},
+	} {
+		err := pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
+			_, _, err := ChangeVariables(context.Background(), tx, f.fake, f.env, "web", []SetVariable{v}, nil)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "cannot be for the build") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	f.buildGets(BuildVariable{"API", "https://b.example.com"})
+	f.set(SetVariable{Name: "API", Value: new("hunter2"), Secret: new(true), Build: new(false)})
+	f.buildGets()
+	// Only to remove one is a change for the application too.
+	f.do(func(tx pgx.Tx) error {
+		_, d, err := ChangeVariables(context.Background(), tx, f.fake, f.env, "web", nil, []string{"API"})
+		if d == nil {
+			t.Error("not deployed")
+		}
+		return err
+	})
 }

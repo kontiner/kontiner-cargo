@@ -24,6 +24,8 @@ import (
 type Variable struct {
 	Name   string `json:"name"`
 	Secret bool   `json:"secret"`
+	// Build says that the build gets it too, and not only the application.
+	Build bool `json:"build"`
 	// Value is missing for a secret: nobody can read it again.
 	Value     *string   `json:"value,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -42,6 +44,8 @@ type SetVariable struct {
 	Value *string `json:"value"`
 	// Secret can be left out for a variable that exists, which stays what it is.
 	Secret *bool `json:"secret"`
+	// Build can be left out too. A new variable is then not for the build.
+	Build *bool `json:"build"`
 }
 
 const (
@@ -68,24 +72,41 @@ func Variables(ctx context.Context, db database.DB, e Environment, name string) 
 // application must not get yet.
 func variables(ctx context.Context, db database.DB, box string) ([]Variable, error) {
 	rows, err := db.Query(ctx, `SELECT * FROM (
-			SELECT name, value, coalesce(secret, ''), size, updated_at, '', false FROM variables WHERE box = $1
+			SELECT name, value, coalesce(secret, ''), size, updated_at, '', false, build FROM variables WHERE box = $1
 			UNION ALL
-			SELECT variable, NULL, secret, secret_size, created_at, name, NOT connected FROM databases WHERE application = $1 AND NOT deleting
+			SELECT variable, NULL, secret, secret_size, created_at, name, NOT connected, false FROM databases WHERE application = $1 AND NOT deleting
 		) ORDER BY name COLLATE "C"`, box)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Variable, error) {
 		var v Variable
-		err := row.Scan(&v.Name, &v.Value, &v.ref, &v.size, &v.UpdatedAt, &v.Database, &v.pending)
+		err := row.Scan(&v.Name, &v.Value, &v.ref, &v.size, &v.UpdatedAt, &v.Database, &v.pending, &v.Build)
 		v.Secret = v.ref != ""
 		return v, err
 	})
 }
 
-// ChangeVariables sets and removes variables. If that changes something, it
-// deploys the image of the last deployment with them; before the first
-// deployment there is none, and the first will use them.
+// BuildVariable is a variable that a build gets.
+type BuildVariable struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// BuildVariables returns the variables for the build of the application with
+// this Box, by name.
+func BuildVariables(ctx context.Context, db database.DB, box string) ([]BuildVariable, error) {
+	rows, err := db.Query(ctx, `SELECT name, value FROM variables WHERE box = $1 AND build AND value IS NOT NULL ORDER BY name COLLATE "C"`, box)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[BuildVariable])
+}
+
+// ChangeVariables sets and removes variables. If that changes something for the
+// application, it deploys the image of the last deployment with them; before
+// the first deployment there is none, and the first will use them. A build gets
+// them when it starts: this starts none.
 //
 // A secret value goes to Kontiner before the end of the transaction, always as
 // a new Secret. So nothing that runs changes, a rollout that fails goes back to
@@ -103,7 +124,7 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 	for _, v := range list {
 		now[v.Name] = v
 	}
-	set, err = checkChange(now, set, remove)
+	set, runs, err := checkChange(now, set, remove)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -123,14 +144,17 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 			}
 			value, secret = nil, &ref
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO variables (box, name, value, secret, size) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (box, name) DO UPDATE SET value = $3, secret = $4, size = $5, updated_at = now()`,
-			a.box, v.Name, value, secret, len(*v.Value)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO variables (box, name, value, secret, size, build) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (box, name) DO UPDATE SET value = $3, secret = $4, size = $5, build = $6, updated_at = now()`,
+			a.box, v.Name, value, secret, len(*v.Value), *v.Build); err != nil {
 			return nil, nil, err
 		}
 	}
 	if list, err = Variables(ctx, tx, e, name); err != nil {
 		return nil, nil, err
+	}
+	if !runs {
+		return list, nil, nil
 	}
 	d, err := deployAgain(ctx, tx, a.box)
 	return list, d, err
@@ -139,9 +163,10 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 // newSecret names a Secret for one value of one variable.
 func newSecret() string { return "var-" + strings.ToLower(rand.Text()) }
 
-// checkChange returns what of set is new, with Secret filled in. The errors
-// name variables, and never show a value.
-func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([]SetVariable, error) {
+// checkChange returns what of set is new, with Secret and Build filled in, and
+// whether the application that runs gets something else. The errors name
+// variables, and never show a value.
+func checkChange(now map[string]Variable, set []SetVariable, remove []string) (changed []SetVariable, runs bool, err error) {
 	var problems []error
 	problem := func(format string, args ...any) {
 		problems = append(problems, input.Error(fmt.Sprintf(format, args...)))
@@ -180,7 +205,7 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 		once(name)
 		delete(after, name)
 	}
-	var changed []SetVariable
+	runs = len(remove) > 0
 	for i, v := range set {
 		if ofDatabase(v.Name) {
 			continue
@@ -188,6 +213,9 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 		old, exists := now[v.Name]
 		if v.Secret == nil && exists {
 			v.Secret = &old.Secret
+		}
+		if v.Build == nil {
+			v.Build = &old.Build // false for a new one
 		}
 		switch {
 		case !variableRE.MatchString(v.Name):
@@ -204,11 +232,17 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 		case v.Secret == nil:
 			problem("%s is new: say with secret whether it is one, true or false", v.Name)
 			continue
+		case *v.Secret && *v.Build:
+			problem("%s is a secret, and cannot be for the build, because its value could be read in the image", v.Name)
+		case *v.Build && strings.HasPrefix(v.Name, "BUILDKIT_"):
+			problem("%s cannot be for the build: names that start with BUILDKIT_ change how BuildKit works", v.Name)
 		}
 		once(v.Name)
 		after[v.Name] = Variable{Secret: *v.Secret, size: len(*v.Value)}
 		// Whether a secret is the same as before is not known.
 		if !exists || *v.Secret || old.Secret || *old.Value != *v.Value {
+			changed, runs = append(changed, v), true
+		} else if old.Build != *v.Build {
 			changed = append(changed, v)
 		}
 	}
@@ -228,7 +262,7 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 	if size > maxVariableBytes {
 		problem("the variables of an application can have %d bytes together, and this makes %d", maxVariableBytes, size)
 	}
-	return changed, errors.Join(problems...)
+	return changed, runs, errors.Join(problems...)
 }
 
 // clean deletes the Secrets of a Box that nothing uses any more, after a
