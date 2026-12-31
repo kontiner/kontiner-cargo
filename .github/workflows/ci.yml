@@ -18,3 +18,4 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: make check
+      - run: make contract

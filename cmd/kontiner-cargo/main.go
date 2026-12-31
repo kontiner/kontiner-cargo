@@ -12,6 +12,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/server"
 )
 
@@ -43,6 +44,12 @@ func run() error {
 	defer db.Close()
 	if len(args) > 0 {
 		return platformKey(ctx, db, args[1:], os.Stdout, os.Stderr)
+	}
+
+	if cfg.KontinerURL == "" {
+		log.Warn("no Kontiner cluster is set, so nothing can be deployed")
+	} else if _, err := kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
+		return err // CARGO-9 is the first to use the connection
 	}
 
 	l, err := net.Listen("tcp", cfg.Listen)

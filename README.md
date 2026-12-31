@@ -10,6 +10,7 @@ You need Go (the version in `go.mod`), GNU Make, and Docker. The tests start a P
 
 ```sh
 make check               # format, vet, tests, build: the same as CI
+make contract            # compares the Kontiner of the tests with the real one
 bin/kontiner-cargo       # serves on port 8080
 ```
 
@@ -17,6 +18,8 @@ bin/kontiner-cargo       # serves on port 8080
 |---|---|---|
 | `KONTINER_CARGO_LISTEN` | `:8080` | Address to listen on, with plain HTTP |
 | `KONTINER_CARGO_DATABASE_URL` | none, required | PostgreSQL, such as `postgres://user:password@host/name` |
+| `KONTINER_CARGO_KONTINER_URL` | none | The API of Kontiner, such as `https://10.0.0.5:6443` |
+| `KONTINER_CARGO_KONTINER_CERTS` | none | Directory with `ca.crt`, `tls.crt`, and `tls.key` for it. A renewed certificate is used without a restart |
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 

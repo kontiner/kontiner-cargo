@@ -16,6 +16,9 @@ type Config struct {
 	// DatabaseURL is the address of PostgreSQL. It holds a password, so it must
 	// not be logged.
 	DatabaseURL string
+	// KontinerURL is the address of the API of Kontiner, and KontinerCerts the
+	// directory with ca.crt, tls.crt, and tls.key for it. Both or none are set.
+	KontinerURL, KontinerCerts string
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -40,6 +43,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.DatabaseURL = getenv("KONTINER_CARGO_DATABASE_URL"); c.DatabaseURL == "" {
 		bad("KONTINER_CARGO_DATABASE_URL", errors.New("must be set"))
+	}
+	c.KontinerURL, c.KontinerCerts = getenv("KONTINER_CARGO_KONTINER_URL"), getenv("KONTINER_CARGO_KONTINER_CERTS")
+	if c.KontinerURL != "" && c.KontinerCerts == "" {
+		bad("KONTINER_CARGO_KONTINER_CERTS", errors.New("must be set with KONTINER_CARGO_KONTINER_URL"))
+	}
+	if c.KontinerURL == "" && c.KontinerCerts != "" {
+		bad("KONTINER_CARGO_KONTINER_URL", errors.New("must be set with KONTINER_CARGO_KONTINER_CERTS"))
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
