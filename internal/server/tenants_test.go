@@ -53,7 +53,7 @@ func TestTenantInKontiner(t *testing.T) {
 	// Somebody uses Kontiner without Kontiner Cargo. It does not matter whether
 	// there is something in the tenant.
 	for _, name := range []string{"empty", "occupied"} {
-		if err := a.all.CreateTenant(t.Context(), name); err != nil {
+		if err := a.all.CreateTenant(t.Context(), name, sdk.TenantQuota{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,7 +95,7 @@ func TestConnectATenantLater(t *testing.T) {
 	if b := a.want(200, "platform", "GET", cluster, ""); !strings.Contains(b, `"connected":false`) {
 		t.Errorf("got %s", b)
 	}
-	if err := a.all.CreateTenant(t.Context(), "acme"); err != nil { // by somebody else
+	if err := a.all.CreateTenant(t.Context(), "acme", sdk.TenantQuota{}); err != nil { // by somebody else
 		t.Fatal(err)
 	}
 	blocked := func() {
@@ -149,12 +149,12 @@ func TestConnectTwiceAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = first.Rollback(context.Background()) }()
-	if _, err := cluster.Connect(ctx, first, "acme", false); err != nil {
+	if _, err := cluster.Connect(ctx, first, "acme", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	second := make(chan error, 1)
 	go func() {
-		second <- pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, "acme", false); return err })
+		second <- pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, "acme", false, nil); return err })
 	}()
 	select {
 	case err := <-second:

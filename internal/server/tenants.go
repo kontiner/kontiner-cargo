@@ -5,8 +5,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
@@ -26,6 +28,9 @@ func (s *Server) tenantRoutes() {
 	s.change("DELETE "+oneTenant, auth.ManageTenants, "tenant.delete", deleteTenant)
 	s.handle("GET "+oneTenant+"/cluster", auth.ManageTenants, s.getConnection)
 	s.change("PUT "+oneTenant+"/cluster", auth.ManageTenants, "tenant.connect", s.connectTenant)
+	s.handle("GET "+oneTenant+"/quota", auth.ReadStatus, s.getQuota)
+	s.change("PUT "+oneTenant+"/quota", auth.ManageTenants, "tenant.quota", s.setQuota)
+	s.handle("GET "+oneTenant+"/volumes", auth.ReadStatus, s.listVolumes)
 	s.handle("GET /v1/deleted-tenants/{name}", auth.ManageTenants, s.getDeletedTenant)
 
 	s.handle("GET "+projects, auth.ReadStatus, s.listProjects)
@@ -111,15 +116,19 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, _ auth.Key)
 func (s *Server) createTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	var in struct {
 		named
-		UseExisting bool `json:"useExisting"`
+		UseExisting bool         `json:"useExisting"`
+		Quota       *link.Limits `json:"quota"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
+	if in.Quota != nil && s.cluster == nil {
+		return result{}, errNoCluster
+	}
 	t, err := tenant.Create(r.Context(), tx, in.Name, in.DisplayName)
 	if err == nil && s.cluster != nil {
 		// Last, so that hardly anything can fail after it.
-		_, err = s.cluster.Connect(r.Context(), tx, t.Name, in.UseExisting)
+		_, err = s.cluster.Connect(r.Context(), tx, t.Name, in.UseExisting, in.Quota)
 	}
 	return result{status: http.StatusCreated, body: t, target: t.Name, tenant: t.Name}, err
 }
@@ -143,8 +152,37 @@ func (s *Server) connectTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, 
 		return result{}, err
 	}
 	name := r.PathValue("tenant")
-	c, err := s.cluster.Connect(r.Context(), tx, name, in.UseExisting)
+	c, err := s.cluster.Connect(r.Context(), tx, name, in.UseExisting, nil)
 	return result{status: http.StatusOK, body: c, target: name}, err
+}
+
+func (s *Server) getQuota(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	if s.cluster == nil {
+		return errNoCluster
+	}
+	q, err := s.cluster.Quota(r.Context(), s.db, r.PathValue("tenant"))
+	return answer(w, q, err)
+}
+
+func (s *Server) setQuota(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	var in link.Limits
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	name := r.PathValue("tenant")
+	q, err := s.cluster.SetQuota(r.Context(), tx, name, in)
+	return result{status: http.StatusOK, body: q, target: name}, err
+}
+
+func (s *Server) listVolumes(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	if s.cluster == nil {
+		return errNoCluster
+	}
+	list, err := application.Volumes(r.Context(), s.db, s.cluster, r.PathValue("tenant"))
+	return answerList(w, "volumes", list, err)
 }
 
 func (s *Server) getTenant(w http.ResponseWriter, r *http.Request, _ auth.Key) error {

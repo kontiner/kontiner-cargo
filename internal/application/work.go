@@ -27,11 +27,14 @@ const (
 
 type deployInput struct {
 	Deployment string `json:"deployment"`
+	// Need is nil in an operation of an older version.
+	Need *need `json:"need,omitempty"`
 }
 
 type databaseInput struct {
 	Box      string `json:"box"`
 	Manifest string `json:"manifest"`
+	Need     *need  `json:"need,omitempty"`
 }
 
 type deleteInput struct {
@@ -85,19 +88,18 @@ func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.
 	if err := json.Unmarshal(op.Input, &in); err != nil {
 		return operation.Step{}, err
 	}
-	manifest := ""
+	manifest, box := "", ""
+	if err := h.db.QueryRow(ctx, "SELECT manifest, box FROM deployments WHERE id = $1", in.Deployment).Scan(&manifest, &box); err != nil {
+		return operation.Step{}, err
+	}
 	if op.Progress == nil {
-		box := ""
-		if err := h.db.QueryRow(ctx, "SELECT manifest, box FROM deployments WHERE id = $1", in.Deployment).Scan(&manifest, &box); err != nil {
-			return operation.Step{}, err
-		}
 		if h.preparePull != nil {
 			if err := h.preparePull(ctx, box); err != nil {
 				return operation.Step{}, err
 			}
 		}
 	}
-	return h.apply(ctx, op, manifest, func() error {
+	return h.apply(ctx, op, box, manifest, in.Need, func() error {
 		// The next deployment tries it again, so this one did not fail.
 		if err := h.clean(ctx, op.Tenant, in.Deployment); err != nil {
 			h.log.Warn("cannot delete unused Secrets", "operation", op.ID, "error", err)
@@ -111,16 +113,28 @@ func (h handler) applyDatabase(ctx context.Context, op operation.Operation) (ope
 	if err := json.Unmarshal(op.Input, &in); err != nil {
 		return operation.Step{}, err
 	}
-	return h.apply(ctx, op, in.Manifest, func() error { return h.connect(ctx, in.Box) })
+	return h.apply(ctx, op, in.Box, in.Manifest, in.Need, func() error { return h.connect(ctx, in.Box) })
 }
 
 // apply rolls out a manifest in the first step, and looks how it goes in the
 // others. After it succeeded it calls then, which can be called again.
-func (h handler) apply(ctx context.Context, op operation.Operation, manifest string, then func() error) (operation.Step, error) {
+func (h handler) apply(ctx context.Context, op operation.Operation, box, manifest string, needs *need, then func() error) (operation.Step, error) {
+	tenant, err := h.cluster.Tenant(ctx, h.db, op.Tenant)
+	if err != nil {
+		return operation.Step{}, err
+	}
 	if op.Progress == nil {
-		tenant, err := h.cluster.Tenant(ctx, h.db, op.Tenant)
-		if err != nil {
-			return operation.Step{}, err
+		if needs != nil {
+			err := limitBox(ctx, tenant, box, *needs)
+			if refused, why := invalid(err); refused {
+				return operation.Fail("Kontiner refused it: " + why), nil
+			}
+			if e := (*sdk.APIError)(nil); errors.Is(err, sdk.ErrConflict) && errors.As(err, &e) {
+				return operation.Fail("Kontiner refused it: " + e.Message), nil // over the quota
+			}
+			if err != nil {
+				return operation.Step{}, err
+			}
 		}
 		r, err := tenant.Apply(ctx, []byte(manifest), sdk.ApplyOptions{IdempotencyKey: op.ID})
 		if refused, why := invalid(err); refused {
@@ -137,6 +151,12 @@ func (h handler) apply(ctx context.Context, op operation.Operation, manifest str
 	}
 	switch r.Phase {
 	case sdk.PhaseSucceeded:
+		if needs != nil {
+			// The limit is only too high if this fails, and the next one tries again.
+			if err := limitBox(ctx, tenant, box, *needs); err != nil {
+				h.log.Warn("cannot lower the limit of a Box", "operation", op.ID, "error", err)
+			}
+		}
 		return operation.Done(), then()
 	case sdk.PhaseFailed:
 		return operation.Fail("The rollout failed: " + r.Reason), nil
@@ -197,6 +217,10 @@ func (h handler) deleteBox(ctx context.Context, op operation.Operation, forget f
 		}
 	}
 	if err := deleteSecrets(ctx, tenant, in.Box); err != nil {
+		return operation.Step{}, err
+	}
+	// Kontiner keeps the limit too.
+	if _, err := tenant.SetBoxLimits(ctx, in.Box, sdk.BoxLimitsChange{CPU: new(""), Memory: new(""), Storage: new("")}); err != nil {
 		return operation.Step{}, err
 	}
 	return operation.Done(), pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error { return forget(ctx, tx, in.Box) })

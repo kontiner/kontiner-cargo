@@ -25,9 +25,9 @@ func (s *Server) applicationRoutes() {
 		deployments = one + "/deployments"
 	)
 	s.handle("GET "+all, auth.ReadStatus, s.listApplications)
-	s.change("POST "+all, auth.ManageProjects, "application.create", createApplication)
+	s.change("POST "+all, auth.ManageProjects, "application.create", s.createApplication)
 	s.handle("GET "+one, auth.ReadStatus, s.getApplication)
-	s.change("PATCH "+one, auth.SetLimits, "application.update", updateApplication)
+	s.change("PATCH "+one, auth.SetLimits, "application.update", s.updateApplication)
 	s.change("DELETE "+one, auth.ManageProjects, "application.delete", s.deleteApplication)
 	s.handle("GET "+one+"/status", auth.ReadStatus, s.getApplicationStatus)
 
@@ -78,7 +78,7 @@ func (s *Server) listApplications(w http.ResponseWriter, r *http.Request, _ auth
 	return answerList(w, "applications", list, err)
 }
 
-func createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+func (s *Server) createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	in := struct {
 		Name string `json:"name"`
 		application.Settings
@@ -86,7 +86,7 @@ func createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
-	a, err := application.Create(r.Context(), tx, environmentOf(r), in.Name, in.Settings)
+	a, err := application.Create(r.Context(), tx, s.cluster, environmentOf(r), in.Name, in.Settings)
 	return result{status: http.StatusCreated, body: a, target: targetOf(r, a.Name)}, err
 }
 
@@ -95,9 +95,9 @@ func (s *Server) getApplication(w http.ResponseWriter, r *http.Request, _ auth.K
 	return answer(w, a, err)
 }
 
-func updateApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+func (s *Server) updateApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	name := r.PathValue("application")
-	a, err := application.Update(r.Context(), tx, environmentOf(r), name, func(now *application.Settings) error {
+	a, err := application.Update(r.Context(), tx, s.cluster, environmentOf(r), name, func(now *application.Settings) error {
 		return readJSON(r, now) // what is not in the body stays
 	})
 	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err

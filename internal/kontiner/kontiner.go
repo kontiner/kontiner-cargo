@@ -26,9 +26,10 @@ type Cluster interface {
 	// Tenant returns what may be done in one tenant. There is no way to do it in
 	// another, or in all. It fails only for a name that no tenant can have.
 	Tenant(name string) (Tenant, error)
-	// CreateTenant makes a tenant without a quota. One that is there stays as it
-	// is, also its quota, and the answer is ErrTenantExists.
-	CreateTenant(ctx context.Context, name string) error
+	// CreateTenant makes a tenant with a quota, in which zero is no limit. One
+	// that is there stays as it is, also its quota, and the answer is
+	// ErrTenantExists.
+	CreateTenant(ctx context.Context, name string, quota sdk.TenantQuota) error
 }
 
 // Tenant is the part of the Kontiner API that Kontiner Cargo uses, for one
@@ -56,6 +57,17 @@ type Tenant interface {
 	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
 	// ListVolumes returns the volumes, with how full they are if that is known.
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
+	// TenantUsage returns the quota, and what the Boxes use at their limits.
+	// The volumes of deleted Boxes count too.
+	TenantUsage(ctx context.Context) (*sdk.TenantStatus, error)
+	// SetTenantQuota replaces the quota, in which zero is no limit. An Apply
+	// that goes over it is sdk.ErrInvalid.
+	SetTenantQuota(ctx context.Context, q sdk.TenantQuota) (*sdk.TenantStatus, error)
+	// GetBoxLimits returns the limits of a Box, which does not have to exist,
+	// and what it needs.
+	GetBoxLimits(ctx context.Context, box string) (*sdk.BoxLimitsStatus, error)
+	// SetBoxLimits refuses less than the Box needs, and more than the quota.
+	SetBoxLimits(ctx context.Context, box string, ch sdk.BoxLimitsChange) (*sdk.BoxLimitsStatus, error)
 }
 
 // StoredPrefix is what Kontiner puts before the names of Boxes, volumes, and
@@ -92,7 +104,7 @@ func (c cluster) Tenant(name string) (Tenant, error) {
 	return t, nil
 }
 
-func (c cluster) CreateTenant(ctx context.Context, name string) error {
+func (c cluster) CreateTenant(ctx context.Context, name string, quota sdk.TenantQuota) error {
 	t, err := c.scoped(name)
 	if err != nil {
 		return err
@@ -100,7 +112,7 @@ func (c cluster) CreateTenant(ctx context.Context, name string) error {
 	// Kontiner has no way to make a tenant only if it is missing: K-20.
 	_, err = t.TenantUsage(ctx)
 	if errors.Is(err, sdk.ErrNotFound) {
-		_, err = t.SetTenantQuota(ctx, sdk.TenantQuota{}) // zero is no limit
+		_, err = t.SetTenantQuota(ctx, quota)
 		return err
 	}
 	if err == nil {

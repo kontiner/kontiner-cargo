@@ -53,6 +53,17 @@ Tenants from before this version, or from before Kontiner Cargo got another clus
 curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:8080/v1/tenants/acme/cluster
 ```
 
+### Quotas
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" localhost:8080/v1/tenants/acme/quota \
+  -d '{"cpuMillis":4000,"memoryMiB":8192,"storageMiB":51200,"boxes":10,"instances":20}'
+```
+
+Only a platform key can do this. **A tenant without a quota has no limits,** so send `quota` when you make a tenant for a customer. `null` is no limit. Everything counts with its limits and all replicas, and so do the volumes of deleted databases. Images do not: they count in Harbor.
+
+`GET` on the same address says what is used and left, and `/v1/tenants/acme/volumes` how full each volume is. Owners choose the limits of an application or database within the quota. Kontiner enforces both the quota and those limits.
+
 ### Activity log
 
 Every change is stored with the key that made it, in the same transaction. A website can send the name of its user in the header `Kontiner-Cargo-User`. That name is not verified. Read the log at `/v1/tenants/{tenant}/activity`, or at `/v1/activity` with a platform key.

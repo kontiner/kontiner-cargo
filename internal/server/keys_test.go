@@ -51,7 +51,7 @@ func newAPI(t *testing.T) *api {
 	a.cluster = a.all.Of("acme")
 	cluster := link.New(a.all)
 	for _, name := range []string{"acme", "other"} {
-		if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, name, false); return err }); err != nil {
+		if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { _, err := cluster.Connect(ctx, tx, name, false, nil); return err }); err != nil {
 			t.Fatal(err)
 		}
 	}

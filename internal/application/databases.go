@@ -160,6 +160,9 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 		box, e.Tenant, e.Project, e.Name, name, a.box, variable, ref, len(url), s.StorageGiB, s.MemoryMiB, s.CPUMillis, op); err != nil {
 		return Database{}, store.Inserted(err)
 	}
+	if err := fits(ctx, tx, cluster, e.Tenant, box, s.need()); err != nil {
+		return Database{}, err
+	}
 	// Last, so that hardly anything can fail after it.
 	tenant, err := cluster.Tenant(ctx, tx, e.Tenant)
 	if err != nil {
@@ -181,7 +184,7 @@ func startDatabase(ctx context.Context, tx pgx.Tx, e Environment, name, box, app
 	if err != nil {
 		return "", err
 	}
-	op, err := operation.Start(ctx, tx, e.Tenant, databaseKind, e.databaseTarget(name), databaseInput{box, m})
+	op, err := operation.Start(ctx, tx, e.Tenant, databaseKind, e.databaseTarget(name), databaseInput{box, m, new(s.need())})
 	return op.ID, err
 }
 
@@ -204,7 +207,7 @@ func databaseForChange(ctx context.Context, tx pgx.Tx, e Environment, name strin
 
 // UpdateDatabase changes the settings with change, which gets the ones of now.
 // Without a change it tries again, such as after it failed.
-func UpdateDatabase(ctx context.Context, tx pgx.Tx, e Environment, name string, change func(*DatabaseSettings) error) (Database, error) {
+func UpdateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name string, change func(*DatabaseSettings) error) (Database, error) {
 	d, err := databaseForChange(ctx, tx, e, name)
 	if err != nil {
 		return d, err
@@ -218,6 +221,11 @@ func UpdateDatabase(ctx context.Context, tx pgx.Tx, e Environment, name string, 
 	}
 	if s.StorageGiB < d.StorageGiB {
 		return d, input.Error(fmt.Sprintf("storageGiB can only grow, and it is %d", d.StorageGiB))
+	}
+	if s.need() != d.need() {
+		if err := fits(ctx, tx, cluster, e.Tenant, d.box, s.need()); err != nil {
+			return d, err
+		}
 	}
 	op, err := startDatabase(ctx, tx, e, name, d.box, d.applicationBox, s)
 	if err != nil {

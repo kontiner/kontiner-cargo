@@ -17,6 +17,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
@@ -166,8 +167,9 @@ func newBox(tenant, name string) string {
 	return before + name + after
 }
 
-// Create makes an application. It runs nothing until it is deployed.
-func Create(ctx context.Context, db database.DB, e Environment, name string, s Settings) (Application, error) {
+// Create makes an application, if the quota has room for it. It runs nothing
+// until it is deployed. db must be a transaction.
+func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Environment, name string, s Settings) (Application, error) {
 	if !e.valid() {
 		return Application{}, store.ErrNotFound
 	}
@@ -179,7 +181,10 @@ func Create(ctx context.Context, db database.DB, e Environment, name string, s S
 			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+columns,
 		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB)
-	return a, store.Inserted(err)
+	if err != nil {
+		return a, store.Inserted(err)
+	}
+	return a, fits(ctx, db, cluster, e.Tenant, box, s.need())
 }
 
 // List returns the applications of an environment, by name.
@@ -238,7 +243,7 @@ func Lock(ctx context.Context, tx pgx.Tx, e Environment, name string) (box strin
 }
 
 // Update changes the settings with change, which gets the ones of now.
-func Update(ctx context.Context, tx pgx.Tx, e Environment, name string, change func(*Settings) error) (Application, error) {
+func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name string, change func(*Settings) error) (Application, error) {
 	a, err := forChange(ctx, tx, e, name)
 	if err != nil {
 		return a, err
@@ -249,6 +254,11 @@ func Update(ctx context.Context, tx pgx.Tx, e Environment, name string, change f
 	}
 	if err := s.check(); err != nil {
 		return a, err
+	}
+	if s.need() != a.need() {
+		if err := fits(ctx, tx, cluster, e.Tenant, a.box, s.need()); err != nil {
+			return a, err
+		}
 	}
 	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
 			memory_mib = $6, storage_mib = $7 WHERE box = $1 RETURNING `+columns,
@@ -321,7 +331,7 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image,
 		return Deployment{}, err
 	}
 	id := "dep_" + strings.ToLower(rand.Text())
-	op, err := operation.Start(ctx, tx, e.Tenant, deployKind, e.target(a.Name), deployInput{id})
+	op, err := operation.Start(ctx, tx, e.Tenant, deployKind, e.target(a.Name), deployInput{id, new(a.need())})
 	if err != nil {
 		return Deployment{}, err
 	}
