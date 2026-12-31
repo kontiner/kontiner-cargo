@@ -23,6 +23,7 @@ func Contract(t *testing.T, c interface {
 	ListSecrets(context.Context, string) ([]sdk.SecretMetadata, error)
 	DeleteSecret(context.Context, string, string) error
 	Logs(context.Context, sdk.LogOptions) (*sdk.Logs, error)
+	ListVolumes(context.Context) ([]sdk.Volume, error)
 }, name, image string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -84,6 +85,10 @@ spec:
 	wantErr("logs of a missing Box", err, sdk.ErrNotFound)
 	_, err = c.Apply(ctx, []byte("kind: Nothing\n"), sdk.ApplyOptions{})
 	wantErr("apply nonsense", err, sdk.ErrInvalid)
+
+	if _, err := c.ListVolumes(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	secrets := func(want ...string) {
 		t.Helper()

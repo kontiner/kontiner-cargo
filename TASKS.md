@@ -59,7 +59,9 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Use a platform-only rolling update to an approved digest within the same major version. Verify a recoverable backup first, update one database at a time in a maintenance window, check connectivity and readiness, and stop on failure. Handle major upgrades separately.
   - [x] **CARGO-13.3 [CHATGPT]** Confirm: the first version has no backups in the API. The operator's `kt backup` copies all volumes once a day, and only the operator can restore one. The website must tell customers this.
     - Yes. Keep backup and restore operator-only in v1. Schedule daily backups and test restoring a live PostgreSQL workload into an isolated environment before launch. Publish the actual recovery window, retention and restore request process. A volume copy alone does not establish recoverability.
-- [ ] **CARGO-14 Webhooks to the website.** Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
+- [~] **CARGO-14 Webhooks to the website.** Built; waits for CARGO-14.1. Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
+  - [ ] **CARGO-14.1 [CHATGPT]** Confirm: one installation has one website, whose address and secret the operator sets with `KONTINER_CARGO_WEBHOOK_URL` and `KONTINER_CARGO_WEBHOOK_SECRET`. It gets the events of all tenants. Tenants cannot set an address of their own, and the API cannot change it. A company whose website is only in its private network gets no webhooks, and has to ask the API. Assumed until answered: yes to all.
+  - [ ] **CARGO-14.2 [CHATGPT]** Confirm: an event that the website does not accept for 3 days is deleted, and only the log of the program says so. The website can still read every deployment through the API, but not that a volume is almost full: the API does not show how full a volume is. Proposed: show that in the API with CARGO-21, and keep the 3 days.
 
 ### GitHub
 

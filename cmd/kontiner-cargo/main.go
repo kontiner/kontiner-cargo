@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
@@ -17,6 +18,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/server"
+	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
 
 func main() {
@@ -65,16 +67,31 @@ func run() error {
 		history = logs.NewHistory(cfg.LokiURL)
 	}
 
+	worker := operation.NewWorker(db, log, handlers)
+	background := []func(context.Context){worker.Run}
+	if cfg.WebhookURL != "" {
+		sender, err := webhook.NewSender(db, log, cfg.WebhookURL, cfg.WebhookSecret)
+		if err != nil {
+			return err
+		}
+		worker.Finished = application.Finished
+		background = append(background, sender.Run)
+		if cluster != nil {
+			background = append(background, func(ctx context.Context) { application.WatchVolumes(ctx, db, log, cluster) })
+		}
+	}
+
 	l, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	log.Info("listening", "address", l.Addr().String())
-	worker := operation.NewWorker(db, log, handlers)
-	worked := make(chan struct{})
-	go func() { defer close(worked); worker.Run(ctx) }()
+	var wg sync.WaitGroup
+	for _, run := range background {
+		wg.Go(func() { run(ctx) })
+	}
 	err = server.New(log, db, cluster, history).Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
-	<-worked
+	wg.Wait()
 	return err
 }

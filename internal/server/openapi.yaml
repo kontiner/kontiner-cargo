@@ -23,6 +23,13 @@ tags:
     description: PostgreSQL for an application
   - name: Operations
     description: Work that takes longer than a request. Such a request returns at once with an operation to follow.
+  - name: Webhooks
+    description: |
+      The operator can set one address of a website that is told about events. It gets a `POST` with a `WebhookEvent`.
+
+      - **Check the signature first,** as [Standard Webhooks](https://www.standardwebhooks.com) describes, with the headers `webhook-id`, `webhook-timestamp`, and `webhook-signature`. There are libraries for it. Refuse a timestamp that is more than 5 minutes off.
+      - **Answer `2xx` within 15 seconds.** Everything else is a failure, also a redirect. It is sent again after 10 seconds, then after longer pauses of up to an hour, for 3 days.
+      - **An event can come more than once,** with the same `webhook-id`, and a later event can come first: compare `timestamp`.
   - name: Keys
   - name: Activity
 
@@ -1791,6 +1798,66 @@ components:
         finishedAt:
           type: string
           format: date-time
+    WebhookEvent:
+      type: object
+      description: What the website is sent. New types can be added, so answer `2xx` to one that you do not know.
+      required: [type, timestamp, data]
+      properties:
+        type:
+          type: string
+          enum: [deployment.succeeded, deployment.failed, volume.almost_full]
+          description: |
+            - `deployment.succeeded` and `deployment.failed`: a deployment ended, also a rollback, or one after a change of variables. If it failed, the application goes on with the one before.
+            - `volume.almost_full`: the volume of a database is 85% full. It comes once, and again only after less than 80% was used in between.
+        timestamp:
+          type: string
+          format: date-time
+          description: When it happened
+        data:
+          oneOf:
+            - $ref: "#/components/schemas/DeploymentEvent"
+            - $ref: "#/components/schemas/VolumeEvent"
+    DeploymentEvent:
+      type: object
+      required: [tenant, project, environment, application, deployment, image]
+      properties:
+        tenant:
+          type: string
+        project:
+          type: string
+        environment:
+          type: string
+        application:
+          type: string
+        deployment:
+          type: string
+          description: The ID of the deployment
+        image:
+          type: string
+        rollbackTo:
+          type: string
+          description: Only for a rollback, the deployment whose image is used again
+        reason:
+          type: string
+          description: Why it failed
+    VolumeEvent:
+      type: object
+      required: [tenant, project, environment, database, usedBytes, limitBytes]
+      properties:
+        tenant:
+          type: string
+        project:
+          type: string
+        environment:
+          type: string
+        database:
+          type: string
+        usedBytes:
+          type: integer
+          format: int64
+        limitBytes:
+          type: integer
+          format: int64
     ActivityEntry:
       type: object
       required: [id, at, action, target]
