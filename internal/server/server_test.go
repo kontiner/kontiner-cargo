@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -17,7 +16,7 @@ import (
 
 func newTest() (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return New(slog.New(slog.NewJSONHandler(&logs, nil)), func(context.Context) error { return nil }, nil), &logs
+	return New(slog.New(slog.NewJSONHandler(&logs, nil)), nil), &logs
 }
 
 func do(s *Server, method, path string) *httptest.ResponseRecorder {
@@ -44,30 +43,22 @@ func wantError(t *testing.T, w *httptest.ResponseRecorder, status int, code stri
 }
 
 func TestHealth(t *testing.T) {
-	s, _ := newTest()
-	for _, path := range []string{"/healthz", "/readyz"} {
-		if w := do(s, "GET", path); w.Code != http.StatusOK {
-			t.Errorf("%s: %d", path, w.Code)
+	a := newAPI(t)
+	want := func(when string, healthz, readyz int) {
+		t.Helper()
+		if w := do(a.s, "GET", "/healthz"); w.Code != healthz {
+			t.Errorf("/healthz %s: %d", when, w.Code)
+		}
+		if w := do(a.s, "GET", "/readyz"); w.Code != readyz {
+			t.Errorf("/readyz %s: %d %s", when, w.Code, w.Body)
 		}
 	}
-	s.stopping.Store(true)
-	if w := do(s, "GET", "/healthz"); w.Code != http.StatusOK {
-		t.Errorf("/healthz while stopping: %d", w.Code)
-	}
-	if w := do(s, "GET", "/readyz"); w.Code != http.StatusServiceUnavailable {
-		t.Errorf("/readyz while stopping: %d", w.Code)
-	}
-}
-
-func TestNotReady(t *testing.T) {
-	s := New(slog.New(slog.DiscardHandler), func(context.Context) error { return errors.New("db at 10.0.0.1 is down") }, nil)
-	w := do(s, "GET", "/readyz")
-	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "10.0.0.1") {
-		t.Errorf("got %d %s", w.Code, w.Body)
-	}
-	if w := do(s, "GET", "/healthz"); w.Code != http.StatusOK {
-		t.Errorf("/healthz: %d", w.Code)
-	}
+	want("while running", 200, 200)
+	a.s.stopping.Store(true)
+	want("while stopping", 200, 503)
+	a.s.stopping.Store(false)
+	a.db.Close()
+	want("without a database", 200, 503)
 }
 
 func TestUnknownPathAndMethod(t *testing.T) {

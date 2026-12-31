@@ -25,9 +25,11 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Yes. Owners may list, create and revoke tenant keys, including other owner keys, only within their own tenant. They cannot issue platform keys.
   - [x] **CARGO-3.2 [CHATGPT]** Confirm: a developer key may read variables that are not secret, but not create or delete projects and applications. A viewer key may not read variables at all. The table is in `internal/auth/roles.go`.
     - Yes. Developers may read non-secret variables and change variables, but cannot create or delete projects or applications. Viewers cannot read variables. No role can retrieve secret values.
-- [ ] **CARGO-4 Activity log.** Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
+- [~] **CARGO-4 Activity log.** Built; waits for CARGO-4.1 and CARGO-4.2. Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
+  - [ ] **CARGO-4.1 [CHATGPT]** Confirm: only owner and platform keys may read the activity log, because it names people. Developer and viewer keys may not. Assumed until answered.
+  - [ ] **CARGO-4.2 [CHATGPT]** How long are entries kept? They can hold names or email addresses that the website sends, so Indonesia's personal data law (UU PDP) may apply. Nothing is deleted until this is answered.
 - [ ] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
-- [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. *Needs: CARGO-3, CARGO-4, CARGO-5.*
+- [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. The name of a deleted tenant is not used again, because the activity log finds entries by it. *Needs: CARGO-3, CARGO-4, CARGO-5.*
 
 ### Deploy
 

@@ -25,6 +25,7 @@ const (
 	ManageTenants  Action = "manage-tenants"  // create and delete tenants, set quotas
 	ManageKeys     Action = "manage-keys"     // list, make, and revoke keys of a tenant
 	ManageProjects Action = "manage-projects" // create, change, and delete projects and what is in them
+	ReadActivity   Action = "read-activity"   // who changed what in a tenant
 	SetLimits      Action = "set-limits"      // limits of a Box, within the quota
 	Deploy         Action = "deploy"          // deploy and roll back
 	EditVariables  Action = "edit-variables"  // read and change variables; secret values are never read
@@ -37,6 +38,7 @@ var allowed = map[Action][]Role{
 	ManageTenants:  {Platform},
 	ManageKeys:     {Platform, Owner},
 	ManageProjects: {Platform, Owner},
+	ReadActivity:   {Platform, Owner},
 	SetLimits:      {Platform, Owner},
 	Deploy:         {Platform, Owner, Developer},
 	EditVariables:  {Platform, Owner, Developer},
