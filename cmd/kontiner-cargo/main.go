@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
+	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/github"
@@ -90,7 +91,7 @@ func run() error {
 	worker := operation.NewWorker(db, log, handlers)
 	background := []func(context.Context){worker.Run}
 	if images != nil {
-		background = append(background, images.Run)
+		background = append(background, images.Run, func(ctx context.Context) { build.Watch(ctx, db, log, app) })
 	}
 	if cfg.WebhookURL != "" {
 		sender, err := webhook.NewSender(db, log, cfg.WebhookURL, cfg.WebhookSecret)

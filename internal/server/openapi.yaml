@@ -551,7 +551,7 @@ paths:
       operationId: setAutomaticDeploys
       tags: [Applications]
       summary: Turn automatic deploys on or off
-      description: They are the deployments that a push to GitHub starts. This version builds an image after a push, but does not deploy it yet. A rollback turns them off.
+      description: They are the deployments that a push to GitHub starts. While they are off, a push still builds an image. A rollback turns them off.
       x-roles: [platform, owner, developer]
       parameters:
         - $ref: "#/components/parameters/user"
@@ -603,7 +603,7 @@ paths:
       tags: [Applications]
       summary: Build an application from a repository on GitHub
       description: |
-        Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, and pushes it to the registry. This version does not deploy that image by itself.
+        Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off.
 
         If the application had another repository or branch, the workflow there is deleted. Send this again to write the newest workflow.
       x-roles: [platform, owner]
@@ -665,6 +665,44 @@ paths:
                   workflowRemoved:
                     type: boolean
                     description: Whether the workflow is deleted. If not, the customer can delete it.
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/builds:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: listBuilds
+      tags: [Applications]
+      summary: List the builds of an application
+      description: They are the runs of its workflow on GitHub. The log of a build is on the page at `url`, for those who can see the repository.
+      x-roles: [platform, owner, developer, viewer]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - name: before
+          in: query
+          description: The `next` of the page before
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [builds]
+                properties:
+                  builds:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Build"
+                  next:
+                    type: string
+                    description: Send it as `before` for the next page. Missing on the last page.
         default:
           $ref: "#/components/responses/Error"
 
@@ -1907,6 +1945,43 @@ components:
         finishedAt:
           type: string
           format: date-time
+    Build:
+      type: object
+      required: [id, attempt, commit, title, state, url, createdAt]
+      properties:
+        id:
+          type: string
+          description: The ID of the run on GitHub
+        attempt:
+          type: integer
+          description: More than 1 if somebody started the run again
+        commit:
+          type: string
+        title:
+          type: string
+          description: The first line of the commit message. Can be empty at first. The customer wrote it, so escape it.
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed, cancelled]
+        reason:
+          type: string
+          description: Why it failed, in short
+        url:
+          type: string
+          description: The page on GitHub with the log
+        image:
+          type: string
+          description: The image that it pushed
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        deployment:
+          description: The deployment that this build started. Missing if automatic deploys were off when it pushed its image. Then deploy `image` to use it.
+          allOf:
+            - $ref: "#/components/schemas/Deployment"
     ApplicationStatus:
       type: object
       required: [ready, instances]

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/store"
@@ -90,6 +91,9 @@ func (s *Server) receiveGitHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		if r.Header.Get("X-GitHub-Event") == "workflow_run" {
+			return build.Receive(r.Context(), tx, body)
+		}
 		return github.Receive(r.Context(), tx, r.Header.Get("X-GitHub-Event"), body)
 	}); err != nil {
 		s.fail(w, err)

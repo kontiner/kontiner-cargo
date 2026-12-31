@@ -10,15 +10,21 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 func (s *Server) sourceRoutes() {
-	const one = "/v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/repository"
+	const (
+		application = "/v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}"
+		one         = application + "/repository"
+		builds      = application + "/builds"
+	)
 	// The names of private repositories are for those who can connect them.
 	s.handle("GET /v1/tenants/{tenant}/github/installations/{installation}/repositories", auth.ManageProjects, s.listRepositories)
 	s.handle("GET "+one, auth.ReadStatus, s.getSource)
+	s.handle("GET "+builds, auth.ReadStatus, s.listBuilds)
 	s.change("PUT "+one, auth.ManageProjects, "application.connect", s.connectSource)
 	s.change("DELETE "+one, auth.ManageProjects, "application.disconnect", s.disconnectSource)
 }
@@ -49,6 +55,31 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request, _ auth
 		out.Next = page + 1
 	}
 	return answer(w, out, err)
+}
+
+func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	limit, err := queryInt(r, "limit", 50, 200)
+	if err != nil {
+		return err
+	}
+	before, err := queryInt(r, "before", 0, 1<<62)
+	if err != nil {
+		return err
+	}
+	list, err := build.List(r.Context(), s.db, environmentOf(r), r.PathValue("application"), before, int(limit)+1)
+	if err != nil {
+		return err
+	}
+	out := struct {
+		Builds []build.Build `json:"builds"`
+		// Next is the value of before for the next page.
+		Next string `json:"next,omitempty"`
+	}{Builds: list}
+	if len(list) > int(limit) {
+		out.Builds = list[:limit]
+		out.Next = out.Builds[limit-1].ID
+	}
+	return answer(w, out, nil)
 }
 
 func (s *Server) getSource(w http.ResponseWriter, r *http.Request, _ auth.Key) error {

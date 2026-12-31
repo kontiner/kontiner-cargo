@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,7 +60,8 @@ func (f *Fake) Token(t *testing.T, audience, name string, id int64, change map[s
 	now := time.Now().Unix()
 	claims := map[string]any{"iss": f.App.Actions, "aud": audience, "iat": now, "nbf": now - 300, "exp": now + 300, "jti": rand.Text(),
 		"sub": "repo:" + name + ":ref:refs/heads/main", "repository": name, "repository_id": strconv.FormatInt(id, 10), "run_id": "100",
-		"run_attempt": "1", "event_name": "push", "ref": "refs/heads/main"}
+		"run_attempt": "1", "event_name": "push", "ref": "refs/heads/main",
+		"workflow_ref": name + "/.github/workflows/kontiner-cargo.shop.production.web.yml@refs/heads/main", "workflow_sha": strings.Repeat("c", 40)}
 	header := map[string]any{"alg": "RS256", "typ": "JWT", "kid": "actions-1"}
 	change = maps.Clone(change)
 	for _, k := range []string{"alg", "kid"} {

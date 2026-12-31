@@ -61,7 +61,8 @@ Register one GitHub App for your installation of Kontiner Cargo. Customers see i
 
 - **Callback URL:** a page of your website, which gets the customer back. Turn on "Request user authorization (OAuth) during installation".
 - **Webhook URL:** `https://YOUR-CARGO/github/webhook`, with a random secret of at least 20 characters.
-- **Permissions:** Metadata to read, and Contents and Workflows to write, which puts the workflow that builds an application into its repository. A token to write is made for one repository at a time. Ask for no permission of the organization: then administrators of a repository can install the App too.
+- **Events:** Workflow run. GitHub sends those of installations by itself.
+- **Permissions:** Metadata to read, Actions to read, which tells how a build goes, and Contents and Workflows to write, which puts the workflow that builds an application into its repository. A token to write is made for one repository at a time. Ask for no permission of the organization: then administrators of a repository can install the App too.
 
 | Setting | |
 |---|---|
@@ -95,10 +96,11 @@ This was not tried with a real Harbor yet, only with a copy that has the rules o
 
 ### Builds from GitHub
 
-`PUT …/applications/{application}/repository` commits the workflow `.github/workflows/kontiner-cargo.PROJECT.ENVIRONMENT.APPLICATION.yml` to a branch. Every push to the branch then builds an image for `linux/amd64` on GitHub's runners, with the `Dockerfile` or with [Railpack](https://railpack.com), and pushes it as `PROJECT/ENVIRONMENT/APPLICATION:COMMIT`. Only the connected branch may push.
+`PUT …/applications/{application}/repository` commits the workflow `.github/workflows/kontiner-cargo.PROJECT.ENVIRONMENT.APPLICATION.yml` to a branch. Every push to the branch then builds an image for `linux/amd64` on GitHub's runners, with the `Dockerfile` or with [Railpack](https://railpack.com), and pushes it as `PROJECT/ENVIRONMENT/APPLICATION:COMMIT`. Only the connected branch may push. The workflow then sends the digest to `/github/deploy`, which deploys it unless automatic deploys are off. `GET …/applications/{application}/builds` shows the builds and what became of them.
 
 - The rules of the branch must let the App commit to it.
 - The versions of Railpack and `actions/checkout` are fixed in the workflow. After an update of Kontiner Cargo, send the same `PUT` again to get the new ones.
 - Variables of the application are not there during the build.
+- If a webhook of GitHub does not arrive, GitHub is asked after 10 minutes how the build goes.
 
 The steps were run with a Dockerfile and a registry on one computer. They were not run on GitHub yet, and no image was built with Railpack yet.

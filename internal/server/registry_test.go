@@ -54,7 +54,7 @@ func (a registryAPI) token(change map[string]any) string {
 }
 
 func (a registryAPI) post(path, token, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest("POST", "/github/registry-"+path, strings.NewReader(body))
+	r := httptest.NewRequest("POST", map[string]string{"": "/github/deploy", "login": "/github/registry-login", "logout": "/github/registry-logout"}[path], strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	a.s.ServeHTTP(w, r)

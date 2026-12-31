@@ -36,6 +36,10 @@ type Build struct {
 	RepositoryID int64
 	Run          string
 	Ref          string // such as refs/heads/main
+	// These are not checked, and can be missing.
+	Attempt  int
+	Workflow string // such as owner/name/.github/workflows/build.yml@refs/heads/main
+	Commit   string
 }
 
 // keys are the public keys of GitHub Actions. They change now and then.
@@ -116,6 +120,9 @@ func (a *App) Verify(ctx context.Context, token, forAudience string) (Build, err
 		RunID        string `json:"run_id"`
 		EventName    string `json:"event_name"`
 		Ref          string
+		Attempt      string `json:"run_attempt"`
+		Workflow     string `json:"workflow_ref"`
+		Commit       string `json:"workflow_sha"` // the same for these events
 	}
 	b, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil || json.Unmarshal(b, &header) != nil || header.Alg != "RS256" {
@@ -149,7 +156,8 @@ func (a *App) Verify(ctx context.Context, token, forAudience string) (Build, err
 	case err != nil || id <= 0 || c.Jti == "" || c.RunID == "" || !repositoryRE.MatchString(c.Repository):
 		return refuse("claims are missing")
 	}
-	return Build{c.Jti, c.Repository, id, c.RunID, c.Ref}, nil
+	attempt, _ := strconv.Atoi(c.Attempt)
+	return Build{c.Jti, c.Repository, id, c.RunID, c.Ref, attempt, c.Workflow, c.Commit}, nil
 }
 
 // Owner says to which installation and tenant the repository of a build
