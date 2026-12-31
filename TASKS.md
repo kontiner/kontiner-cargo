@@ -25,10 +25,13 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Yes. Owners may list, create and revoke tenant keys, including other owner keys, only within their own tenant. They cannot issue platform keys.
   - [x] **CARGO-3.2 [CHATGPT]** Confirm: a developer key may read variables that are not secret, but not create or delete projects and applications. A viewer key may not read variables at all. The table is in `internal/auth/roles.go`.
     - Yes. Developers may read non-secret variables and change variables, but cannot create or delete projects or applications. Viewers cannot read variables. No role can retrieve secret values.
-- [~] **CARGO-4 Activity log.** Built; waits for CARGO-4.1 and CARGO-4.2. Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
-  - [ ] **CARGO-4.1 [CHATGPT]** Confirm: only owner and platform keys may read the activity log, because it names people. Developer and viewer keys may not. Assumed until answered.
+- [~] **CARGO-4 Activity log.** Built; waits for CARGO-4.2. Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
+  - [x] **CARGO-4.1 [CHATGPT]** Confirm: only owner and platform keys may read the activity log, because it names people. Developer and viewer keys may not.
+    - Yes. Allow platform keys and owners of the requested tenant only. Keep activity log access separate from application log access.
   - [ ] **CARGO-4.2 [CHATGPT]** How long are entries kept? They can hold names or email addresses that the website sends, so Indonesia's personal data law (UU PDP) may apply. Nothing is deleted until this is answered.
-- [ ] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
+    - Recommend a configurable 90-day window for incident investigations, with daily cleanup and opaque user IDs where possible. This is a proposed product default. [UU PDP](https://jdih.komdigi.go.id/produk_hukum/view/id/832/t/crc32/) is not the basis for the 90-day figure.
+    - **Open, for the project owner:** confirm applicable retention obligations and holds before enabling deletion or collecting customer data.
+- [x] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
 - [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. The name of a deleted tenant is not used again, because the activity log finds entries by it. *Needs: CARGO-3, CARGO-4, CARGO-5.*
 
 ### Deploy
@@ -91,7 +94,8 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
   - [ ] **CARGO-23.2 [CHATGPT]** Which license? Kontiner uses Apache 2.0. Without one, nobody else may use the code.
     - Recommend Apache-2.0 to match Kontiner. The copyright holder must confirm before publication.
     - **Open, for the project owner:** confirm Apache 2.0.
-- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23.*
+- [ ] **CARGO-34 Retention of the activity log.** Entries older than a configurable time, 90 days by default, are deleted each day. *Needs: CARGO-4, with the owner's answer to CARGO-4.2.*
+- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23, CARGO-34.*
   - [x] **CARGO-24.1 [CHATGPT]** Does deployaja.id need an entrance that survives a lost node? Traefik on several nodes is built in Kontiner; Kontiner Cargo itself still runs on one node.
     - Yes. Use multiple Traefik nodes with failover and test loss of the active node. Cargo’s API still goes down if its single node fails.
   - [ ] **CARGO-24.2 [CHATGPT]** May customers who do not know each other share nodes? Kontiner's `SECURITY.md` advises against it.
