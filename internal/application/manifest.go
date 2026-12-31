@@ -114,7 +114,7 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 	return encode(append([]document{
 		{version, "Box", metadata{a.box}, map[string][]member{"members": members}},
 		{version, "Workload", metadata{web}, w},
-		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
+		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port, ShareWith: a.callers}},
 	}, public...)...)
 }
 

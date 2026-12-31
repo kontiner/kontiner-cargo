@@ -323,7 +323,15 @@ func TestCargoProgram(t *testing.T) {
 		t.Errorf("Boxes: %+v", list)
 	}
 	subdomain(t, c, operator, box, want(200, "GET", app+"/web", ""))
+	// It is private now, and one application may call it.
+	want(201, "POST", app, `{"name":"website"}`)
+	called := want(200, "PATCH", app+"/web", `{"callers":["website"]}`)
 	public(false, 0)
+	services, err := operator.ListServices(t.Context())
+	if err != nil || len(services) != 1 || len(services[0].ShareWith) != 1 || !strings.HasPrefix(services[0].ShareWith[0], stored+"cargo-website-") ||
+		services[0].TargetPort != 8080 || !strings.Contains(called, `"internalUrl":"http://web.`+strings.TrimPrefix(box, stored)+`.kontiner.internal:8080"`) {
+		t.Errorf("callers: %+v, %v, %s", services, err, called)
+	}
 	databases(t, operator, box, want, eventually)
 	logs(t, c, operator, box, func(path string) string { return want(200, "GET", app+"/web/logs"+path, "") })
 	want(202, "DELETE", app+"/web", "")
