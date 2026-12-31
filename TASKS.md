@@ -16,7 +16,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ### Base
 
-- [ ] **CARGO-1 Server.** A Go program with settings from the environment, health checks, a clean stop, and errors with a stable code and a message. CI runs format, vet, tests, and build. *Needs: nothing.*
+- [~] **CARGO-1 Server.** Built; waits for CARGO-1.1. A Go program with settings from the environment, health checks, a clean stop, and errors with a stable code and a message. CI runs format, vet, tests, and build. *Needs: nothing.*
   - [ ] **CARGO-1.1 [CHATGPT]** Confirm: the program speaks plain HTTP inside the cluster, and Traefik handles HTTPS in front of it. Assumed until answered.
 - [ ] **CARGO-2 Database.** PostgreSQL with migrations that are safe when two replicas start at once. Tests run on a real PostgreSQL. *Needs: CARGO-1.*
 - [ ] **CARGO-3 Keys and roles.** A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
