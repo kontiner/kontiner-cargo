@@ -13,6 +13,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/registry/harbortest"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 const privateImage = "registry.example.com/cargo-acme/shop/production/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -228,4 +229,85 @@ func TestNoPushWithoutAQuota(t *testing.T) {
 	if !slices.ContainsFunc(a.harbor.Robots(), func(r harbortest.Robot) bool { return r.Push }) {
 		t.Error("the build cannot push")
 	}
+}
+
+func TestImageQuota(t *testing.T) {
+	a := newRegistryAPI(t)
+	const path = quotaPath + "/images"
+	shown := func(want string) {
+		t.Helper()
+		if b := a.want(200, "viewer", "GET", quotaPath, ""); want == "" && strings.Contains(b, "images") || !strings.Contains(b, want) {
+			t.Errorf("got %s, want %s", b, want)
+		}
+	}
+	shown("") // no project yet
+	for _, key := range []string{"owner", "developer", "viewer"} {
+		wantError(t, a.call(key, "PUT", path, `{"limitMiB":1}`), http.StatusForbidden, CodeForbidden)
+	}
+	for _, body := range []string{`{}`, `{"limitMiB":0}`, `{"limitMiB":-1}`, `{"limitMiB":null}`, `{"limitMiB":1000000001}`} {
+		wantError(t, a.call("platform", "PUT", path, body), http.StatusBadRequest, CodeInvalidRequest)
+	}
+	wantError(t, a.call("platform", "PUT", "/v1/tenants/missing/quota/images", `{"limitMiB":1}`), http.StatusNotFound, CodeNotFound)
+	if p := a.harbor.Projects(); len(p) != 0 {
+		t.Errorf("projects: %v", p)
+	}
+
+	// Before the first build. The one of another tenant stays.
+	a.want(200, "platform", "PUT", "/v1/tenants/other/quota/images", `{"limitMiB":300}`)
+	if b := a.want(200, "platform", "PUT", path, `{"limitMiB":2048}`); strings.TrimSpace(b) != `{"limitMiB":2048,"usedMiB":0,"leftMiB":2048}` {
+		t.Errorf("got %s", b)
+	}
+	if acme, other := a.harbor.QuotaOf("cargo-acme"), a.harbor.QuotaOf("cargo-other"); acme != 2<<30 || other != 300<<20 {
+		t.Errorf("got %d and %d", acme, other)
+	}
+	a.want(201, "platform", "POST", "/v1/tenants", `{"name":"last"}`)
+	a.want(200, "platform", "PUT", "/v1/tenants/last/quota/images", `{"limitMiB":400}`)
+	a.harbor.WrongQuotas = true // it finds that one
+	wantError(t, a.call("platform", "PUT", path, `{"limitMiB":100}`), http.StatusServiceUnavailable, CodeRegistryUnavailable)
+	a.harbor.WrongQuotas = false
+	if n := a.harbor.QuotaOf("cargo-last"); n != 400<<20 {
+		t.Errorf("the quota of another tenant is %d", n)
+	}
+	// It was deleted after the key was checked.
+	if _, err := a.images.SetQuota(t.Context(), a.db, "gone", 1); !errors.Is(err, store.ErrNotFound) || slices.Contains(a.harbor.Projects(), "cargo-gone") {
+		t.Errorf("a tenant that is gone: %v, %v", err, a.harbor.Projects())
+	}
+	a.login(nil)
+	if n := a.harbor.QuotaOf("cargo-acme"); n != 2<<30 {
+		t.Errorf("a build changed it to %d", n)
+	}
+	a.harbor.Use("cargo-acme", 1<<30+1)
+	shown(`"images":{"limitMiB":2048,"usedMiB":1025,"leftMiB":1023}`)
+	a.want(200, "platform", "PUT", path, `{"limitMiB":100}`)
+	shown(`"images":{"limitMiB":100,"usedMiB":1025,"leftMiB":0}`)
+
+	// What Harbor does not confirm is an error, and is not in the activity log.
+	before := a.want(200, "owner", "GET", "/v1/tenants/acme/activity", "")
+	if !strings.Contains(before, `"tenant.quota.images"`) {
+		t.Errorf("activity: %s", before)
+	}
+	for what, broken := range map[string]*bool{"ignored": &a.harbor.IgnoreQuotas, "refused": &a.harbor.RefuseQuotas} {
+		*broken = true
+		w := a.call("platform", "PUT", path, `{"limitMiB":200}`)
+		wantError(t, w, http.StatusServiceUnavailable, CodeRegistryUnavailable)
+		if !strings.Contains(w.Body.String(), "did not confirm") {
+			t.Errorf("%s: %s", what, w.Body)
+		}
+		*broken = false
+	}
+	a.harbor.Quota(0) // quotas are off
+	wantError(t, a.call("platform", "PUT", "/v1/tenants/acme/quota/images", `{"limitMiB":200}`), http.StatusServiceUnavailable, CodeRegistryUnavailable)
+	a.harbor.Quota(1 << 30)
+	if after := a.want(200, "owner", "GET", "/v1/tenants/acme/activity", ""); after != before {
+		t.Errorf("activity: %s", after)
+	}
+	a.harbor.Down(true)
+	shown("") // the rest is shown
+	wantError(t, a.call("platform", "PUT", path, `{"limitMiB":200}`), http.StatusServiceUnavailable, CodeRegistryUnavailable)
+	a.harbor.Down(false)
+	a.want(200, "platform", "PUT", path, `{"limitMiB":200}`)
+
+	a.s.registry = nil
+	shown("")
+	wantError(t, a.call("platform", "PUT", path, `{"limitMiB":200}`), http.StatusNotImplemented, CodeNoRegistry)
 }

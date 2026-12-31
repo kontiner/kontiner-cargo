@@ -81,7 +81,7 @@ harbor() { curl -sS -w '\n%{http_code}\n' -u "$1" -X "$2" -H 'Content-Type: appl
 harbor "admin:$HARBOR_ADMIN" PUT /configurations '{"storage_per_project": 5368709120}'     # 200: 5 GiB for each tenant
 
 harbor "admin:$HARBOR_ADMIN" POST /robots '{"name":"kontiner-cargo","level":"system","duration":-1,"permissions":[
-  {"kind":"system","namespace":"/","access":[{"resource":"project","action":"create"}]},
+  {"kind":"system","namespace":"/","access":[{"resource":"project","action":"create"},{"resource":"quota","action":"list"},{"resource":"quota","action":"update"}]},
   {"kind":"project","namespace":"*","access":[
     {"resource":"project","action":"read"},{"resource":"project","action":"delete"},{"resource":"quota","action":"read"},
     {"resource":"robot","action":"create"},{"resource":"robot","action":"delete"},
@@ -98,6 +98,9 @@ read -rsp 'Secret of the robot: ' SECRET; echo
 ROBOT='robot$kontiner-cargo:'$SECRET
 harbor "$ROBOT" POST /projects '{"project_name":"cargo-probe","metadata":{"public":"false"}}'      # 201
 harbor "$ROBOT" GET /projects/cargo-probe/summary                                                  # 200, with "quota" and "hard"
+harbor "$ROBOT" GET /projects/cargo-probe                                                          # 200, with "project_id"
+harbor "$ROBOT" GET '/quotas?reference=project&reference_id=PROJECT-ID'                            # 200, one quota with "id" and the name cargo-probe
+harbor "$ROBOT" PUT /quotas/QUOTA-ID '{"hard":{"storage":1073741824}}'                             # 200. Then the summary says 1073741824
 harbor "$ROBOT" POST /robots '{"name":"probe","level":"project","duration":1,"permissions":[{"kind":"project","namespace":"cargo-probe","access":[{"resource":"repository","action":"push"},{"resource":"repository","action":"pull"}]}]}'     # 201, with "id"
 harbor "$ROBOT" GET '/projects/cargo-probe/repositories?page=1&page_size=100'                      # 200
 harbor "$ROBOT" DELETE /robots/ID                                                                  # 200, with the id from above

@@ -38,6 +38,12 @@ type Fake struct {
 	down     bool
 	images   map[string][]artifact // by project/repository
 	quota    int64
+	quotas   map[string]int64 // of the projects with one of their own
+	used     map[string]int64
+	// IgnoreQuotas makes Harbor accept a quota and not use it, RefuseQuotas is
+	// a robot that may not change them, and WrongQuotas makes a search find the
+	// one of the last project.
+	IgnoreQuotas, RefuseQuotas, WrongQuotas bool
 	// Made, if set, is called after a robot was made, before the answer.
 	Made func()
 }
@@ -47,10 +53,13 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
 
 // New starts a Harbor.
 func New(t *testing.T) *Fake {
-	f := &Fake{robots: map[int64]Robot{}, images: map[string][]artifact{}, quota: 5 << 30}
+	f := &Fake{robots: map[int64]Robot{}, images: map[string][]artifact{}, quota: 5 << 30, quotas: map[string]int64{}, used: map[string]int64{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v2.0/projects", f.project)
+	mux.HandleFunc("GET /api/v2.0/projects/{name}", f.getProject)
 	mux.HandleFunc("GET /api/v2.0/projects/{name}/summary", f.summary)
+	mux.HandleFunc("GET /api/v2.0/quotas", f.listQuotas)
+	mux.HandleFunc("PUT /api/v2.0/quotas/{id}", f.setQuota)
 	mux.HandleFunc("DELETE /api/v2.0/projects/{name}", f.deleteProject)
 	mux.HandleFunc("GET /api/v2.0/projects/{name}/repositories", f.repositories)
 	mux.HandleFunc("DELETE /api/v2.0/projects/{name}/repositories/{repository}", f.deleteRepository)
@@ -80,7 +89,7 @@ func New(t *testing.T) *Fake {
 // Down makes every request fail, until it is called with false.
 func (f *Fake) Down(down bool) { f.mu.Lock(); defer f.mu.Unlock(); f.down = down }
 
-// Quota sets the storage quota of all projects. -1 is no limit, and 0 is what
+// Quota sets the storage quota that projects get. -1 is no limit, and 0 is what
 // Harbor answers when quotas are off.
 func (f *Fake) Quota(bytes int64) { f.mu.Lock(); defer f.mu.Unlock(); f.quota = bytes }
 
@@ -93,7 +102,8 @@ func (f *Fake) summary(w http.ResponseWriter, r *http.Request) {
 	case f.quota == 0:
 		_, _ = w.Write([]byte(`{"repo_count":0}`))
 	default:
-		_, _ = fmt.Fprintf(w, `{"repo_count":0,"quota":{"hard":{"storage":%d},"used":{"storage":0}}}`, f.quota)
+		name := r.PathValue("name")
+		_, _ = fmt.Fprintf(w, `{"repo_count":0,"quota":{"hard":{"storage":%d},"used":{"storage":%d}}}`, f.quotaOf(name), f.used[name])
 	}
 }
 

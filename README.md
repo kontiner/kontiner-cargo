@@ -79,7 +79,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" localhost:8080/v1/tenants/acme/quota
   -d '{"cpuMillis":4000,"memoryMiB":8192,"storageMiB":51200,"boxes":10,"instances":20}'
 ```
 
-Only a platform key can do this. **A tenant without a quota has no limits,** so send `quota` when you make a tenant for a customer. `null` is no limit. Everything counts with its limits and all replicas, and so do the volumes of deleted databases. Images do not: they count in Harbor.
+Only a platform key can do this. **A tenant without a quota has no limits,** so send `quota` when you make a tenant for a customer. `null` is no limit. Everything counts with its limits and all replicas, and so do the volumes of deleted databases. Images have a [quota of their own](#registry).
 
 `GET` on the same address says what is used and left, and `/v1/tenants/acme/volumes` how full each volume is. Owners choose the limits of an application or database within the quota. Kontiner enforces both the quota and those limits.
 
@@ -122,12 +122,12 @@ Builds push to a [Harbor](https://goharbor.io), where each tenant gets a project
 |---|---|
 | `KONTINER_CARGO_URL` | The address of Kontiner Cargo on the internet, such as `https://cargo.example.com`. Tokens of builds are made for it |
 | `KONTINER_CARGO_HARBOR_URL` | Such as `https://registry.example.com` |
-| `KONTINER_CARGO_HARBOR_USER` | A system robot that may create projects, and in all projects read and delete the project, read its quota, create and delete robots, list, push, pull, and delete repositories, and list and delete artifacts |
+| `KONTINER_CARGO_HARBOR_USER` | A system robot that may create projects, and in all projects read and delete the project, read its quota, create and delete robots, list, push, pull, and delete repositories, and list and delete artifacts. For quotas per tenant, also list and update quotas in the system |
 | `KONTINER_CARGO_HARBOR_PASSWORD` | |
 
 This needs the GitHub App. In Harbor:
 
-- **Set the default storage quota of a project.** Every new tenant gets that one. Builds may not push to a project without a quota, and the log says so.
+- **Set the default storage quota of a project.** Every new tenant gets that one, until a platform key sends `{"limitMiB": 10240}` with `PUT /v1/tenants/{tenant}/quota/images`. `GET /v1/tenants/{tenant}/quota` shows it with what is used. Builds may not push to a project without a quota, and the log says so.
 - **Check how long its tokens live**, with "Token Expiration" in the system settings, 30 minutes by default. What a build or worker got from Harbor still works for that long after its account is deleted.
 
 - **Turn on garbage collection**, for example every night. Without it, deleted images still use the disk. Leave "delete untagged artifacts" off: a build that is run again takes the tag from an image that can still be needed.
