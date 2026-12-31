@@ -2,7 +2,8 @@
 # Compares the Kontiner of the tests with the real master of the version in
 # go.mod, and deploys to that with the real program. This happens in a test of
 # a temporary copy of Kontiner, so no cluster is needed, and no container runs.
-# Older logs are read from a real Loki.
+# Older logs are read from a real Loki, and the PostgreSQL that customers get
+# runs in a container.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -27,8 +28,14 @@ chmod -R u+w "$copy"
 mkdir "$copy/sdk/kontinertest"
 cp internal/kontiner/kontinertest/contract.go "$copy/sdk/kontinertest/"
 cp scripts/contract_test.go.txt "$copy/sdk/cargo_contract_test.go"
+# The worker of these tests has no volumes. Give it some, in plain directories.
+sed -i -e 's|syncer := &agent.Syncer{|&Volumes: \&agent.LocalVolumes{Store: volume.NewStore(filepath.Join(wdir, "volumes"), volume.DirSubvolumer{}), Node: "w1"}, |' \
+	-e 's|^import (|&\n\t"path/filepath"\n\t"github.com/savana-id/kontiner/internal/volume"|' "$copy/sdk/integration_test.go"
 go build -o "$copy/kontiner-cargo" ./cmd/kontiner-cargo
 export CARGO_PROGRAM="$copy/kontiner-cargo"
+
+# While Loki starts.
+KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestPostgresInAContainer$' ./internal/application >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
 
 n=0
 until curl -fs "$KONTINER_CARGO_TEST_LOKI_URL/ready" >/dev/null; do
@@ -38,8 +45,8 @@ until curl -fs "$KONTINER_CARGO_TEST_LOKI_URL/ready" >/dev/null; do
 done
 
 # -v, to see that the tests ran.
-go test -count=1 -v -run '^TestHistory' ./internal/logs >"$copy/out" 2>&1 || { grep -vE 'audit:|"msg":"request"' "$copy/out"; exit 1; }
+go test -count=1 -v -run '^TestHistory' ./internal/logs >>"$copy/out" 2>&1 || { grep -vE 'audit:|"msg":"request"' "$copy/out"; exit 1; }
 (cd "$copy" && go test -count=1 -v -run '^TestCargo' ./sdk) >>"$copy/out" 2>&1 || { grep -vE 'audit:|"msg":"request"' "$copy/out"; exit 1; }
-for test in TestHistoryPages TestCargoContract TestCargoProgram; do
+for test in TestPostgresInAContainer TestHistoryPages TestCargoContract TestCargoProgram; do
 	grep "^--- PASS: $test" "$copy/out"
 done

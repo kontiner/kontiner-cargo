@@ -31,6 +31,11 @@ type quantities struct {
 	PIDs    int    `yaml:"pids,omitempty"`
 }
 
+type resources struct {
+	Requests quantities `yaml:"requests"`
+	Limits   quantities `yaml:"limits"`
+}
+
 type variable struct {
 	Name  string `yaml:"name"`
 	Value string `yaml:"value"`
@@ -46,29 +51,26 @@ type probe struct {
 }
 
 type workload struct {
-	Image     string `yaml:"image"`
-	Replicas  int    `yaml:"replicas"`
-	Resources struct {
-		Requests quantities `yaml:"requests"`
-		Limits   quantities `yaml:"limits"`
-	} `yaml:"resources"`
+	Image         string      `yaml:"image"`
+	Replicas      int         `yaml:"replicas"`
+	Resources     resources   `yaml:"resources"`
 	Env           []variable  `yaml:"env"`
 	SecretEnvFrom []secretRef `yaml:"secretEnvFrom,omitempty"`
 	Readiness     probe       `yaml:"readiness"`
 }
 
 type service struct {
-	Workload   string `yaml:"workload"`
-	Protocol   string `yaml:"protocol"`
-	Port       int    `yaml:"port"`
-	TargetPort int    `yaml:"targetPort"`
+	Workload   string   `yaml:"workload"`
+	Protocol   string   `yaml:"protocol"`
+	Port       int      `yaml:"port"`
+	TargetPort int      `yaml:"targetPort"`
+	ShareWith  []string `yaml:"shareWith,omitempty"`
 }
 
 // web is the name of the Workload and the Service in each Box.
 const web = "web"
 
-// manifest describes the Box of an application. The memory is reserved, and a
-// quarter of the CPU: more can be used while others do not need it.
+// manifest describes the Box of an application.
 //
 // Variables are in the manifest and not in a Config, because a Config has only
 // its newest contents: a rollout that fails would not go back to the old ones.
@@ -82,20 +84,31 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 			w.Env = append(w.Env, variable{v.Name, *v.Value})
 		}
 	}
-	memory := fmt.Sprintf("%dMi", a.MemoryMiB)
-	w.Resources.Requests = quantities{CPU: fmt.Sprintf("%dm", max(a.CPUMillis/4, 10)), Memory: memory}
-	w.Resources.Limits = quantities{CPU: fmt.Sprintf("%dm", a.CPUMillis), Memory: memory,
-		Storage: fmt.Sprintf("%dMi", a.StorageMiB), PIDs: 512}
+	w.Resources = limits(a.CPUMillis, a.MemoryMiB, a.StorageMiB)
+	return encode(
+		document{version, "Box", metadata{a.box}, map[string][]member{"members": {{"Workload", web}, {"Service", web}}}},
+		document{version, "Workload", metadata{web}, w},
+		document{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
+	)
+}
 
-	const version = "kontiner.io/v1alpha1"
+// limits reserves the memory, and a quarter of the CPU: more can be used while
+// others do not need it.
+func limits(cpuMillis, memoryMiB, storageMiB int) resources {
+	memory := fmt.Sprintf("%dMi", memoryMiB)
+	return resources{
+		Requests: quantities{CPU: fmt.Sprintf("%dm", max(cpuMillis/4, 10)), Memory: memory},
+		Limits:   quantities{CPU: fmt.Sprintf("%dm", cpuMillis), Memory: memory, Storage: fmt.Sprintf("%dMi", storageMiB), PIDs: 512},
+	}
+}
+
+const version = "kontiner.io/v1alpha1"
+
+func encode(documents ...document) (string, error) {
 	var b bytes.Buffer
 	e := yaml.NewEncoder(&b)
 	e.SetIndent(2)
-	for _, d := range []document{
-		{version, "Box", metadata{a.box}, map[string][]member{"members": {{"Workload", web}, {"Service", web}}}},
-		{version, "Workload", metadata{web}, w},
-		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
-	} {
+	for _, d := range documents {
 		if err := e.Encode(d); err != nil {
 			return "", err
 		}

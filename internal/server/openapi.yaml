@@ -19,6 +19,8 @@ tags:
   - name: Environments
   - name: Applications
     description: One program of a customer, in one environment
+  - name: Databases
+    description: PostgreSQL for an application
   - name: Operations
     description: Work that takes longer than a request. Such a request returns at once with an operation to follow.
   - name: Keys
@@ -831,6 +833,129 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+    get:
+      operationId: listDatabases
+      tags: [Databases]
+      summary: List the databases of an environment
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The databases, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databases]
+                properties:
+                  databases:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Database"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createDatabase
+      tags: [Databases]
+      summary: Make a PostgreSQL database for an application
+      description: |
+        Makes a new and empty PostgreSQL 17, which only this application can reach. Once it is ready, the application gets a
+        variable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through
+        the API.
+
+        The user of the application owns the database `app`, and is not a superuser. It can create the extensions that
+        PostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewDatabase"
+      responses:
+        "202":
+          description: The database, which is made after this answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases/{database}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/database"
+    get:
+      operationId: getDatabase
+      tags: [Databases]
+      summary: Get a database
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateDatabase
+      tags: [Databases]
+      summary: Change the settings of a database
+      description: |
+        What you leave out stays. More storage is there within seconds and stops nothing. A change of the memory or CPU restarts
+        the database, with a short pause. An empty change tries again, such as after making the database failed.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseSettings"
+      responses:
+        "202":
+          description: The database, which is changed after this answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteDatabase
+      tags: [Databases]
+      summary: Delete a database
+      description: |
+        Stops the database, and takes the variable from the application, which is deployed again. This cannot be undone through
+        the API. The data is not erased yet: its volume stays in the cluster until the operator removes it.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "202":
+          description: The operation that deletes it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/operations:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -1064,6 +1189,13 @@ components:
       description: The value of `next` from the previous page
       schema:
         type: string
+    database:
+      name: database
+      in: path
+      required: true
+      description: The name of the database
+      schema:
+        type: string
     operation:
       name: operation
       in: path
@@ -1137,7 +1269,7 @@ components:
                       - `not_empty` (409): delete what is in it first
                       - `idempotency_key_reused` (409): the `Idempotency-Key` was used for another request
                       - `already_done` (409): the request was carried out before, and its answer held a secret that cannot be shown again
-                      - `being_deleted` (409): the application is being deleted
+                      - `being_deleted` (409): the application or database is being deleted
                       - `kontiner_unavailable` (503): the cluster cannot be reached now
                       - `no_log_history` (501): the operator keeps no older logs
                       - `log_history_unavailable` (503): older logs cannot be read now
@@ -1390,6 +1522,9 @@ components:
         value:
           type: string
           description: Missing for a secret
+        database:
+          type: string
+          description: The database that this connects to. The variable comes and goes with it, and cannot be changed.
         updatedAt:
           type: string
           format: date-time
@@ -1530,6 +1665,102 @@ components:
         reason:
           type: string
           description: Such as why it failed
+    NewDatabase:
+      type: object
+      required: [name, application]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        application:
+          type: string
+          description: The name of an application in the same environment
+        variable:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+          default: DATABASE_URL
+          description: Gets the connection string. The application must not have it yet.
+        storageGiB:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 10
+          description: The size of its volume, which can only grow. A full database refuses writes, and can stop.
+        memoryMiB:
+          type: integer
+          minimum: 256
+          maximum: 16384
+          default: 512
+          description: All of it is reserved
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          default: 500
+          description: The most CPU, in thousandths of a core
+    DatabaseSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        storageGiB:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: The size of its volume, which can only grow. A full database refuses writes, and can stop.
+        memoryMiB:
+          type: integer
+          minimum: 256
+          maximum: 16384
+          description: All of it is reserved
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          description: The most CPU, in thousandths of a core
+    Database:
+      type: object
+      required: [name, storageGiB, memoryMiB, cpuMillis, application, variable, connected, state, operation, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        storageGiB:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: The size of its volume, which can only grow. A full database refuses writes, and can stop.
+        memoryMiB:
+          type: integer
+          minimum: 256
+          maximum: 16384
+          description: All of it is reserved
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          description: The most CPU, in thousandths of a core
+        application:
+          type: string
+        variable:
+          type: string
+        connected:
+          type: boolean
+          description: Whether deployments of the application get the variable
+        deleting:
+          type: boolean
+          description: It is being deleted, and cannot be changed
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed]
+          description: Of the last operation, which made, changed, or deletes it
+        reason:
+          type: string
+          description: Why the operation failed
+        operation:
+          type: string
+          description: The ID of the operation
+        createdAt:
+          type: string
+          format: date-time
     Operation:
       type: object
       required: [id, tenant, kind, target, state, createdAt]

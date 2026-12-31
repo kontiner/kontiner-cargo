@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,14 +20,28 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
-// ErrDeleting is the answer to a change of an application that is being
-// deleted.
-var ErrDeleting = errors.New("the application is being deleted")
+// ErrDeleting is the answer to a change of an application or database that is
+// being deleted.
+var ErrDeleting = errors.New("it is being deleted")
 
 // Environment says where an application is.
 type Environment struct{ Tenant, Project, Name string }
 
 func (e Environment) valid() bool { return input.ValidName(e.Project) && input.ValidName(e.Name) }
+
+func (e Environment) exists(ctx context.Context, db database.DB) error {
+	exists := false
+	if e.valid() {
+		if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM environments WHERE tenant = $1 AND project = $2 AND name = $3)",
+			e.Tenant, e.Project, e.Name).Scan(&exists); err != nil {
+			return err
+		}
+	}
+	if !exists {
+		return store.ErrNotFound
+	}
+	return nil
+}
 
 // target names an application for operations and the activity log.
 func (e Environment) target(name string) string { return e.Project + "/" + e.Name + "/" + name }
@@ -51,13 +66,14 @@ var Defaults = Settings{Port: 8080, HealthPath: "/", Replicas: 1, CPUMillis: 500
 
 var pathRE = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,199}$`)
 
-func (s Settings) check() error {
-	between := func(name string, n, least, most int) error {
-		if n < least || n > most {
-			return input.Error(fmt.Sprintf("%s must be from %d to %d", name, least, most))
-		}
-		return nil
+func between(name string, n, least, most int) error {
+	if n < least || n > most {
+		return input.Error(fmt.Sprintf("%s must be from %d to %d", name, least, most))
 	}
+	return nil
+}
+
+func (s Settings) check() error {
 	var path error
 	if !pathRE.MatchString(s.HealthPath) {
 		path = input.Error("healthPath must be a path such as /healthz, with at most 200 characters")
@@ -156,16 +172,8 @@ func Create(ctx context.Context, db database.DB, e Environment, name string, s S
 
 // List returns the applications of an environment, by name.
 func List(ctx context.Context, db database.DB, e Environment) ([]Application, error) {
-	if !e.valid() {
-		return nil, store.ErrNotFound
-	}
-	var exists bool
-	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM environments WHERE tenant = $1 AND project = $2 AND name = $3)",
-		e.Tenant, e.Project, e.Name).Scan(&exists); err != nil {
+	if err := e.exists(ctx, db); err != nil {
 		return nil, err
-	}
-	if !exists {
-		return nil, store.ErrNotFound
 	}
 	rows, err := db.Query(ctx, "SELECT "+columns+" FROM applications"+where+` ORDER BY name COLLATE "C"`, e.Tenant, e.Project, e.Name)
 	if err != nil {
@@ -277,6 +285,7 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image,
 	if err != nil {
 		return Deployment{}, err
 	}
+	vars = slices.DeleteFunc(vars, func(v Variable) bool { return v.pending })
 	manifest, err := manifest(a, image, vars)
 	if err != nil {
 		return Deployment{}, err
@@ -321,7 +330,8 @@ func GetDeployment(ctx context.Context, db database.DB, e Environment, name, id 
 }
 
 // Delete starts deleting an application, after the deployments that wait. It
-// can be started again if it failed.
+// can be started again if it failed. An application with a database is not
+// empty: deleting its data must be a decision of its own.
 func Delete(ctx context.Context, tx pgx.Tx, e Environment, name string) (operation.Operation, error) {
 	a, err := forChange(ctx, tx, e, name)
 	if errors.Is(err, ErrDeleting) {
@@ -335,6 +345,13 @@ func Delete(ctx context.Context, tx pgx.Tx, e Environment, name string) (operati
 		}
 	} else if err != nil {
 		return operation.Operation{}, err
+	}
+	var databases bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM databases WHERE application = $1)", a.box).Scan(&databases); err != nil {
+		return operation.Operation{}, err
+	}
+	if databases {
+		return operation.Operation{}, store.ErrNotEmpty
 	}
 	if _, err := tx.Exec(ctx, "UPDATE applications SET deleting = true WHERE box = $1", a.box); err != nil {
 		return operation.Operation{}, err

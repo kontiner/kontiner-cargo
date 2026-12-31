@@ -51,7 +51,14 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 - [x] **CARGO-12 Rollback.** To one of the last five images that worked, beside the one in use. Automatic deploys stop after it, for CARGO-18 to respect. A rollback makes a new manifest, so it does not bring back an old `shareWith`. The answer says that the database is not restored. *Needs: CARGO-9.*
   - [x] **CARGO-12.1 [CHATGPT]** Which variables does a rollback use? Proposed: the old image with the variables and settings of today, so that a password that was replaced does not come back. The other way, with the variables of that deployment, would need the old secret values of the last five deployments; now they are deleted as soon as a newer deployment succeeds.
     - Roll back only the image digest. Use current variables, secrets and settings, and recheck shareWith. If readiness fails, report the failure and keep the current deployment. Never restore old credentials.
-- [ ] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application. After a rollout of the database fails, Kontiner goes back to its old revision, with the old `shareWith`: check it then. *Needs: CARGO-10.*
+- [x] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application, which gets it once the database is ready. A database has one application for its whole life, so every revision has the same `shareWith`, also after a failed rollout. An application with a database cannot be deleted. *Needs: CARGO-10.*
+  - [ ] **CARGO-13.1 [CHATGPT]** What happens to the data of a deleted database? Kontiner v0.1.79 has no way to delete a volume. Now the volume stays in the cluster, the API says so, and the table `left_volumes` remembers it with its tenant. Proposed: once K-13 is done, erase it 7 days after the delete, and let the platform key undo the delete until then. This also concerns CARGO-4.2.
+    - Keep tracking and disclosing retained volumes until K-13. Recommend seven days after deletion with platform-only undo for the original tenant. Block reuse and verify ownership and that the volume is unused before purge. Track backup expiry separately.
+    - **Open, for the project owner:** approve the retention window and treatment of existing volumes before enabling automatic deletion.
+  - [x] **CARGO-13.2 [CHATGPT]** How do databases get security updates of PostgreSQL? The image is fixed by digest in `internal/application/databases_manifest.go`. A newer digest there reaches an existing database only when its settings are changed next. Proposed: the platform key lists databases with an old image and updates them one by one, each with a short pause. Another major version needs a dump and restore, so it is not part of this.
+    - Use a platform-only rolling update to an approved digest within the same major version. Verify a recoverable backup first, update one database at a time in a maintenance window, check connectivity and readiness, and stop on failure. Handle major upgrades separately.
+  - [x] **CARGO-13.3 [CHATGPT]** Confirm: the first version has no backups in the API. The operator's `kt backup` copies all volumes once a day, and only the operator can restore one. The website must tell customers this.
+    - Yes. Keep backup and restore operator-only in v1. Schedule daily backups and test restoring a live PostgreSQL workload into an isolated environment before launch. Publish the actual recovery window, retention and restore request process. A volume copy alone does not establish recoverability.
 - [ ] **CARGO-14 Webhooks to the website.** Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
 
 ### GitHub
@@ -90,6 +97,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
     - **Open, for the project owner:** who hosts the DNS zone of the deployment domain?
 - [ ] **K-12 Order of lines in Loki.** Loki 3.7.0 returns lines with the same time in another order when an answer has more than 12 lines, also with the settings of `kt setup monitoring`. Kontiner records milliseconds, so this mixes up stack traces. Send each line with its own time: add one nanosecond for each further line in the same millisecond. *Needs: nothing.*
 - [ ] **K-11 Box limits in the Go SDK.** Kontiner's API can set the limit of a Box, but its Go SDK v0.1.79 cannot. *Needs: nothing.*
+- [ ] **K-13 Delete a volume.** In the API and the Go SDK, refused while a Box uses it. Now volumes of deleted databases and previews stay forever. *Needs: nothing.*
 - [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
 
 ## Stage 3: the first version
@@ -119,6 +127,6 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [ ] **CARGO-28 Templates.** Versioned catalogs, fields to ask for, Secrets to generate, and images by digest. *Needs: CARGO-25.*
 - [ ] **CARGO-29 Shared services.** Choose a Redis or database that already runs in the environment. *Needs: CARGO-28.*
 - [ ] **CARGO-30 Docker Compose import.** Refuses what is unsafe, and warns about root and port 80 before it applies anything. *Needs: CARGO-28.*
-- [ ] **CARGO-31 Preview deployments.** One Box per pull request with a new, empty database and a limit on how many run. Deleted when it closes. *Needs: CARGO-25; K-8 for a seed script.*
+- [ ] **CARGO-31 Preview deployments.** One Box per pull request with a new, empty database and a limit on how many run. Deleted when it closes. *Needs: CARGO-25, K-13; K-8 for a seed script.*
 - [ ] **CARGO-32 Customers' own domains.** A TXT record proves ownership before a certificate is made. *Needs: CARGO-25.*
 - [ ] **CARGO-33 Usage report.** CPU, memory, and disk per tenant, added up per hour and kept here. *Needs: CARGO-25.*

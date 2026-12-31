@@ -149,7 +149,7 @@ Kontiner's own registry is not ready for this: one `push` account can overwrite 
 
 - **Catalogs.** Templates live in versioned catalog repositories, apart from Kontiner Cargo. Anyone can make a catalog, and the API says which ones are official. Updating a catalog does not change what is already installed.
 - **Content.** A template holds Box manifests, the fields to ask the user for, and which Secrets to generate. It names images by digest, and workers pull them from where they are published.
-- **Database in one call.** Kontiner Cargo generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`.
+- **Database in one call.** Kontiner Cargo generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`. The application gets it once the database is ready, and is then deployed again.
 - **Shared services.** A template brings its own Redis or database by default. The caller can choose one that already runs in the same environment.
 
 ### Docker Compose import
