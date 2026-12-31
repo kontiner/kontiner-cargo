@@ -99,7 +99,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ## Stage 2: changes in Kontiner
 
-This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the local branch `fix/tenant-review`, which starts from that commit and passes the same checks. **Merge that branch, not `codex/cargo-stage-2` alone.**
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the branch `fix/tenant-review`, which starts from that commit: [pull request 116](https://github.com/savana-id/kontiner/pull/116). **Merge that one, not `codex/cargo-stage-2` alone.** A merge to Kontiner's `main` is released automatically.
 
 - [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
 - [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
