@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,20 +39,20 @@ func (a *api) app() (app application.Application) {
 
 func TestApplicationSettings(t *testing.T) {
 	a := newAppAPI(t)
-	if got := a.app().Settings; got != application.Defaults {
+	if got := a.app().Settings; !reflect.DeepEqual(got, application.Defaults) {
 		t.Errorf("defaults: %+v", got)
 	}
 	a.want(200, "owner", "PATCH", appsPath+"/web", `{"port":3000,"healthPath":"/healthz?full=1"}`)
 	want := application.Defaults
 	want.Port, want.HealthPath = 3000, "/healthz?full=1"
-	if got := a.app().Settings; got != want {
+	if got := a.app().Settings; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	for _, body := range []string{`{"port":80}`, `{"port":70000}`, `{"healthPath":"healthz"}`, `{"healthPath":"/a b"}`, `{"healthPath":"/a\nb"}`,
 		`{"replicas":0}`, `{"replicas":11}`, `{"cpuMillis":1}`, `{"memoryMiB":1}`, `{"storageMiB":1}`, `{"name":"x"}`, `{"port":"3000"}`} {
 		wantError(t, a.call("owner", "PATCH", appsPath+"/web", body), http.StatusBadRequest, CodeInvalidRequest)
 	}
-	if got := a.app().Settings; got != want {
+	if got := a.app().Settings; !reflect.DeepEqual(got, want) {
 		t.Errorf("a wrong change was kept: %+v", got)
 	}
 	wantError(t, a.call("owner", "POST", appsPath, `{"name":"web"}`), http.StatusConflict, CodeAlreadyExists)
@@ -203,4 +205,25 @@ func TestURLOfAnApplication(t *testing.T) {
 		t.Errorf("private: %s", b)
 	}
 	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"url":"https://bank.apps.example.com"}`), http.StatusBadRequest, CodeInvalidRequest)
+}
+
+func TestCallersOfAnApplication(t *testing.T) {
+	a := newAppAPI(t)
+	if b := a.want(200, "viewer", "GET", appsPath+"/web", ""); !strings.Contains(b, `"callers":[]`) || strings.Contains(b, "internalUrl") {
+		t.Errorf("nobody may call it: %s", b)
+	}
+	b := a.want(201, "owner", "POST", appsPath, `{"name":"api","port":3000,"callers":["web"]}`)
+	if !strings.Contains(b, `"callers":["web"]`) || !regexp.MustCompile(`"internalUrl":"http://web\.cargo-api-[a-z0-9]+\.kontiner\.internal:3000"`).MatchString(b) {
+		t.Errorf("made: %s", b)
+	}
+	wantError(t, a.call("developer", "PATCH", appsPath+"/api", `{"callers":[]}`), http.StatusForbidden, CodeForbidden)
+	for _, body := range []string{`{"callers":["missing"]}`, `{"callers":["api"]}`, `{"callers":["web","web"]}`, `{"callers":["*"]}`, `{"callers":"web"}`, `{"callers":null}`} {
+		wantError(t, a.call("owner", "PATCH", appsPath+"/api", body), http.StatusBadRequest, CodeInvalidRequest)
+	}
+	if b := a.want(200, "owner", "PATCH", appsPath+"/api", `{"port":3001}`); !strings.Contains(b, `"callers":["web"]`) || !strings.Contains(b, `internal:3001"`) {
+		t.Errorf("another setting: %s", b)
+	}
+	if b := a.want(200, "owner", "PATCH", appsPath+"/api", `{"callers":[]}`); !strings.Contains(b, `"callers":[]`) || strings.Contains(b, "internalUrl") {
+		t.Errorf("none any more: %s", b)
+	}
 }

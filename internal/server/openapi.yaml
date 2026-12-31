@@ -2128,6 +2128,14 @@ components:
           type: boolean
           default: false
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        callers:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Name"
+          default: []
+          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
     Settings:
       type: object
       additionalProperties: false
@@ -2164,9 +2172,16 @@ components:
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        callers:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Name"
+          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
     Application:
       type: object
-      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, automaticDeploys, createdAt]
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, callers, automaticDeploys, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -2178,6 +2193,12 @@ components:
             on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
             with a random part if that is taken or too long. It does not change, and stays with the tenant when the application is
             deleted. Missing if the application is not `public`, or the operator set no domain.
+        internalUrl:
+          type: string
+          format: uri
+          description: |
+            Where its `callers` reach it inside the cluster, from the next deployment on. Give it to them in a variable. It has the
+            `port`, so it changes with that. Missing without callers.
         port:
           type: integer
           minimum: 1024
@@ -2210,6 +2231,13 @@ components:
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        callers:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Name"
+          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
         automaticDeploys:
           type: boolean
           description: Whether a push to GitHub deploys. A rollback turns it off.
