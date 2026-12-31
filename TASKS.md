@@ -16,13 +16,15 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ### Base
 
-- [~] **CARGO-1 Server.** Built; waits for CARGO-1.1. A Go program with settings from the environment, health checks, a clean stop, and errors with a stable code and a message. CI runs format, vet, tests, and build. *Needs: nothing.*
+- [x] **CARGO-1 Server.** A Go program with settings from the environment, health checks, a clean stop, and errors with a stable code and a message. CI runs format, vet, tests, and build. *Needs: nothing.*
   - [x] **CARGO-1.1 [CHATGPT]** Confirm: the program speaks plain HTTP inside the cluster, and Traefik handles HTTPS in front of it.
     - Yes for the isolated test cluster. Terminate HTTPS at Traefik and restrict the HTTP listener to Traefik and health probes.
 - [x] **CARGO-2 Database.** PostgreSQL with migrations that are safe when two replicas start at once. Tests run on a real PostgreSQL. *Needs: CARGO-1.*
-- [~] **CARGO-3 Keys and roles.** Built; waits for CARGO-3.1 and CARGO-3.2. A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
-  - [ ] **CARGO-3.1 [CHATGPT]** Confirm: an owner key may make and revoke keys of its own tenant, also other owner keys. The plan gives an owner "everything in one tenant", but names making tenant keys only for the platform key. Assumed until answered.
-  - [ ] **CARGO-3.2 [CHATGPT]** Confirm: a developer key may read variables that are not secret, but not create or delete projects and applications. A viewer key may not read variables at all. Assumed until answered; the table is in `internal/auth/roles.go`.
+- [x] **CARGO-3 Keys and roles.** A platform key, and tenant keys for owner, developer, and viewer. Stored hashed; they can expire and be revoked. One table says which role may do what, with a test for each cell. *Needs: CARGO-2.*
+  - [x] **CARGO-3.1 [CHATGPT]** Confirm: an owner key may make and revoke keys of its own tenant, also other owner keys. The plan gives an owner "everything in one tenant", but names making tenant keys only for the platform key.
+    - Yes. Owners may list, create and revoke tenant keys, including other owner keys, only within their own tenant. They cannot issue platform keys.
+  - [x] **CARGO-3.2 [CHATGPT]** Confirm: a developer key may read variables that are not secret, but not create or delete projects and applications. A viewer key may not read variables at all. The table is in `internal/auth/roles.go`.
+    - Yes. Developers may read non-secret variables and change variables, but cannot create or delete projects or applications. Viewers cannot read variables. No role can retrieve secret values.
 - [ ] **CARGO-4 Activity log.** Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
 - [ ] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
 - [ ] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. *Needs: CARGO-3, CARGO-4, CARGO-5.*
@@ -43,7 +45,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 ### GitHub
 
 - [ ] **CARGO-15 GitHub App.** Link an installation to a tenant with a value that works once. Check the signature of every webhook. Refuse an installation of another tenant. *Needs: CARGO-6.*
-- [ ] **CARGO-16 Registry access.** If Harbor accepts GitHub's OIDC token, use that; if not, check the token and create a short-lived robot account. One Harbor project per tenant, with a quota. A repository pushes only to its own tenant's images. *Needs: CARGO-15.*
+- [ ] **CARGO-16 Registry access.** Check GitHub's OIDC token and that the repository belongs to the tenant, then create a robot account for that tenant's project. Revoke it after the build, or after a time limit. One Harbor project per tenant, with a quota. A repository pushes only to its own tenant's images. *Needs: CARGO-15.*
   - [x] **CARGO-16.1 [CHATGPT]** Does open source Harbor accept GitHub's OIDC token, mapped to a robot account? Name the version and the documentation.
     - Harbor 2.15.0 documents no direct GitHub Actions token mapping to robots. [OIDC](https://goharbor.io/docs/2.15.0/administration/configure-authentication/oidc-auth/) authenticates users. [Project robots](https://goharbor.io/docs/2.15.0/working-with-projects/project-configuration/create-robot-accounts/) use a secret. Have Cargo verify the token and repository binding, issue credentials for that tenant’s project, and revoke them after the build or on timeout.
   - [x] **CARGO-16.2 [CHATGPT]** Is a registry on one node acceptable? If that node is down, builds cannot push and other nodes cannot pull new images.
@@ -71,8 +73,9 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [ ] **K-7 Labels on a Box.** For project and environment. Until then only Kontiner Cargo's database knows them. *Needs: nothing.*
 - [ ] **K-8 A Job without a schedule.** For example for database migrations. *Needs: nothing.*
 - [ ] **K-9 Certificates from Let's Encrypt.** With a wildcard certificate. *Needs: nothing.*
-  - [x] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
+  - [ ] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
     - Recommend Cloudflare DNS-01 first, subject to confirming who hosts the deployment zone.
+    - **Open, for the project owner:** who hosts the DNS zone of the deployment domain?
 - [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
 
 ## Stage 3: the first version
@@ -80,16 +83,18 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
 - [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
-- [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate, and a guide. *Needs: CARGO-20.*
+- [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. *Needs: CARGO-20.*
   - [x] **CARGO-23.1 [CHATGPT]** How is Kontiner Cargo's own certificate stored and renewed?
     - Mount the Platform client certificate and private key read-only from a dedicated system Box Secret. Have the operator renew before expiry, replace the Secret, reload Cargo and verify access before retiring the old credential.
-  - [x] **CARGO-23.2 [CHATGPT]** Which license? Kontiner uses Apache 2.0. Without one, nobody else may use the code.
+  - [ ] **CARGO-23.2 [CHATGPT]** Which license? Kontiner uses Apache 2.0. Without one, nobody else may use the code.
     - Recommend Apache-2.0 to match Kontiner. The copyright holder must confirm before publication.
-- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23.*
+    - **Open, for the project owner:** confirm Apache 2.0.
+- [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23.*
   - [x] **CARGO-24.1 [CHATGPT]** Does deployaja.id need an entrance that survives a lost node? Traefik on several nodes is built in Kontiner; Kontiner Cargo itself still runs on one node.
     - Yes. Use multiple Traefik nodes with failover and test loss of the active node. Cargo’s API still goes down if its single node fails.
-  - [x] **CARGO-24.2 [CHATGPT]** May customers who do not know each other share nodes? Kontiner's `SECURITY.md` advises against it.
+  - [ ] **CARGO-24.2 [CHATGPT]** May customers who do not know each other share nodes? Kontiner's `SECURITY.md` advises against it.
     - No. Keep unrelated customers on separate clusters at launch pending an isolation review.
+    - **Open, for the project owner:** this differs from the plan, in which tenants share one cluster. One cluster per customer changes what deployaja.id can sell and what it costs, and makes tenants in Kontiner (K-3 to K-6) less urgent for it. Decide before K-3 starts.
 - [ ] **CARGO-25 Accept the first version.** On a real cluster, a website connects a repository and shows the running application with its database, without anyone using `kt`. *Needs: every ticket above except K-7, K-8, and K-10.*
 
 ## Stage 4: after the first version
