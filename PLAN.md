@@ -113,7 +113,7 @@ Two separate products. They are not merged, and the portal keeps its name for no
 
 - **Build logs:** the status and a link to GitHub Actions, where the full log is.
 - **Application logs** come through the API. Older ones come from Loki, if monitoring is installed.
-- **Rollback** with one call to one of the last five deploys, the ones whose images are kept.
+- **Rollback** with one call to one of the last five images that worked, the ones that are kept, with the variables and settings of today.
 - **After a rollback, automatic deploys stop** until they are turned on again. Otherwise the next push could bring the broken version back.
 - A rollback restores the application, not the content of its database. The API's answer says so, for the website to show before the user confirms.
 

@@ -46,13 +46,16 @@ type Handler func(ctx context.Context, op Operation) (Step, error)
 
 // Worker does the steps of operations. Each replica has one.
 type Worker struct {
+	// Poll is the pause between two looks for work, if there was none. Tests
+	// shorten it before Run.
+	Poll time.Duration
+
 	db       *pgxpool.Pool
 	log      *slog.Logger
 	handlers map[string]Handler
 	kinds    []string
 
 	parallel int
-	poll     time.Duration // how often to look for work
 	lease    time.Duration // after this, a step counts as lost
 	giveUp   time.Duration // for operations whose steps only return errors
 	backoff  time.Duration // after the first error; doubles up to a minute
@@ -62,7 +65,7 @@ type Worker struct {
 // leaves others alone: they can be of a newer version, during an update.
 func NewWorker(db *pgxpool.Pool, log *slog.Logger, handlers map[string]Handler) *Worker {
 	w := &Worker{db: db, log: log, handlers: handlers, parallel: 4,
-		poll: time.Second, lease: time.Minute, giveUp: time.Hour, backoff: time.Second}
+		Poll: time.Second, lease: time.Minute, giveUp: time.Hour, backoff: time.Second}
 	for kind := range handlers {
 		w.kinds = append(w.kinds, kind)
 	}
@@ -87,7 +90,7 @@ func (w *Worker) Run(ctx context.Context) {
 				}
 				select {
 				case <-ctx.Done():
-				case <-time.After(w.poll):
+				case <-time.After(w.Poll):
 				}
 			}
 		})

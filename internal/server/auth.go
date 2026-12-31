@@ -161,6 +161,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
 	case errors.Is(err, application.ErrDeleting):
 		writeError(w, http.StatusConflict, CodeBeingDeleted, "This application is being deleted.")
+	case errors.Is(err, application.ErrCannotRollBack):
+		writeError(w, http.StatusConflict, CodeCannotRollBack, "It is not possible to roll back to this deployment. The list of rollbacks has the ones that are.")
 	case errors.Is(err, errTooManyStreams):
 		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "This tenant has too many open log streams. Close one first.")
 	case errors.Is(err, errNoHistory):

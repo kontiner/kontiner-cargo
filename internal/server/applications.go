@@ -28,6 +28,10 @@ func (s *Server) applicationRoutes() {
 	s.change("DELETE "+one, auth.ManageProjects, "application.delete", s.deleteApplication)
 	s.handle("GET "+one+"/status", auth.ReadStatus, s.getApplicationStatus)
 
+	s.handle("GET "+one+"/rollbacks", auth.ReadStatus, s.listRollbacks)
+	s.change("POST "+one+"/rollbacks", auth.Deploy, "application.rollback", s.rollback)
+	s.change("PUT "+one+"/automatic-deploys", auth.Deploy, "application.automatic-deploys", setAutomaticDeploys)
+
 	// The values of variables are for those who may change them.
 	s.handle("GET "+one+"/variables", auth.EditVariables, s.listVariables)
 	s.change("PATCH "+one+"/variables", auth.EditVariables, "application.variables", s.changeVariables)
@@ -147,6 +151,57 @@ func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) 
 	name := r.PathValue("application")
 	d, err := application.Deploy(r.Context(), tx, environmentOf(r), name, in.Image)
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, name)}, err
+}
+
+// rollbackNotice is for the user, before and after a rollback.
+const rollbackNotice = "A rollback brings back the image of an earlier deployment, with the variables and settings of today. " +
+	"It does not restore the content of databases or volumes. Automatic deploys stop until they are turned on again."
+
+func (s *Server) listRollbacks(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	list, err := application.RollbackTargets(r.Context(), s.db, environmentOf(r), r.PathValue("application"))
+	if list == nil {
+		list = []application.Deployment{}
+	}
+	return answer(w, struct {
+		Deployments []application.Deployment `json:"deployments"`
+		Notice      string                   `json:"notice"`
+	}{list, rollbackNotice}, err)
+}
+
+func (s *Server) rollback(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	var in struct {
+		Deployment string `json:"deployment"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	if !application.ValidDeploymentID(in.Deployment) {
+		return result{}, input.Error("deployment must be the ID of a deployment")
+	}
+	name := r.PathValue("application")
+	d, err := application.Rollback(r.Context(), tx, environmentOf(r), name, in.Deployment)
+	return result{status: http.StatusAccepted, target: targetOf(r, name), body: struct {
+		Deployment application.Deployment `json:"deployment"`
+		Notice     string                 `json:"notice"`
+	}{d, rollbackNotice}}, err
+}
+
+func setAutomaticDeploys(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	var in struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	if in.Enabled == nil {
+		return result{}, input.Error("enabled is missing")
+	}
+	name := r.PathValue("application")
+	a, err := application.SetAutomaticDeploys(r.Context(), tx, environmentOf(r), name, *in.Enabled)
+	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
 }
 
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request, _ auth.Key) error {

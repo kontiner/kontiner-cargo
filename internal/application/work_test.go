@@ -79,7 +79,9 @@ func setup(t *testing.T) fixture {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		operation.NewWorker(db, log, handlers(db, log, f.fake, 10*time.Millisecond)).Run(work)
+		w := operation.NewWorker(db, log, handlers(db, log, f.fake, 10*time.Millisecond))
+		w.Poll = 20 * time.Millisecond
+		w.Run(work)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	return f

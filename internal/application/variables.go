@@ -124,7 +124,7 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 	if err != nil || image == "" {
 		return list, nil, err
 	}
-	d, err := deploy(ctx, tx, e, a, image)
+	d, err := deploy(ctx, tx, e, a, image, "")
 	return list, &d, err
 }
 

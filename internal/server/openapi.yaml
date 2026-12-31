@@ -451,6 +451,117 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/rollbacks:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: listRollbacks
+      tags: [Applications]
+      summary: List the deployments to roll back to
+      description: |
+        One for each of the last five images that worked, the newest first, beside the image in use. The image of the last
+        deployment is not here. If that failed or still waits, the image in use is here too: rolling back to it replaces the
+        last deployment.
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The deployments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deployments, notice]
+                properties:
+                  deployments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Deployment"
+                  notice:
+                    type: string
+                    description: What a rollback does not do, in English, to show to the user before and after it
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: rollBack
+      tags: [Applications]
+      summary: Roll back to an earlier deployment
+      description: |
+        Makes a deployment with the old image, and the variables and settings of today. Secrets that were replaced do not come
+        back, and neither does the content of databases or volumes. If it fails, the version before goes on. Automatic deploys
+        stop at once, also if the rollback fails, until they are turned on again.
+      x-roles: [platform, owner, developer]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deployment]
+              additionalProperties: false
+              properties:
+                deployment:
+                  type: string
+                  description: The ID of a deployment that succeeded, with an image that is in the list
+      responses:
+        "202":
+          description: The new deployment, which goes on after this answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deployment, notice]
+                properties:
+                  deployment:
+                    $ref: "#/components/schemas/Deployment"
+                  notice:
+                    type: string
+                    description: What a rollback does not do, in English, to show to the user before and after it
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/automatic-deploys:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    put:
+      operationId: setAutomaticDeploys
+      tags: [Applications]
+      summary: Turn automatic deploys on or off
+      description: They are the deployments that a push to GitHub starts, which this version does not have yet. A rollback turns them off.
+      x-roles: [platform, owner, developer]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: boolean
+                  description: Whether a push deploys
+      responses:
+        "200":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/variables:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -1031,6 +1142,7 @@ components:
                       - `no_log_history` (501): the operator keeps no older logs
                       - `log_history_unavailable` (503): older logs cannot be read now
                       - `too_many_streams` (429): the tenant has too many open log streams
+                      - `cannot_roll_back` (409): the deployment is not one to roll back to
                       - `internal` (500)
                   message:
                     type: string
@@ -1223,7 +1335,7 @@ components:
           description: "The most that each copy may write to files. They are lost when it stops."
     Application:
       type: object
-      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, createdAt]
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, automaticDeploys, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -1256,6 +1368,9 @@ components:
           minimum: 16
           maximum: 20480
           description: "The most that each copy may write to files. They are lost when it stops."
+        automaticDeploys:
+          type: boolean
+          description: Whether a push to GitHub deploys. A rollback turns it off.
         deleting:
           type: boolean
           description: It is being deleted, and cannot be changed
@@ -1380,6 +1495,9 @@ components:
         operation:
           type: string
           description: The ID of its operation
+        rollbackTo:
+          type: string
+          description: For a rollback, the ID of the deployment whose image it uses again
         createdAt:
           type: string
           format: date-time

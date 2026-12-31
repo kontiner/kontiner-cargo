@@ -75,6 +75,8 @@ func (s Settings) check() error {
 type Application struct {
 	Name string `json:"name"`
 	Settings
+	// AutomaticDeploys is false after a rollback, until it is turned on.
+	AutomaticDeploys bool `json:"automaticDeploys"`
 	// Deleting is true until its Box is gone.
 	Deleting  bool      `json:"deleting,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -90,25 +92,27 @@ type Deployment struct {
 	ID    string `json:"id"`
 	Image string `json:"image"`
 	// State, Reason, and FinishedAt are those of the operation.
-	State      operation.State `json:"state"`
-	Reason     string          `json:"reason,omitempty"`
-	Operation  string          `json:"operation"`
-	CreatedAt  time.Time       `json:"createdAt"`
-	FinishedAt *time.Time      `json:"finishedAt,omitempty"`
+	State     operation.State `json:"state"`
+	Reason    string          `json:"reason,omitempty"`
+	Operation string          `json:"operation"`
+	// RollbackTo is the deployment whose image a rollback uses again.
+	RollbackTo string     `json:"rollbackTo,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 const (
-	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, deleting, created_at, box"
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box"
 	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
 
-	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.created_at, o.finished_at
+	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.rollback_to, d.created_at, o.finished_at
 		FROM deployments d JOIN operations o ON o.id = d.operation WHERE d.box = $1`
 )
 
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB,
-		&a.Deleting, &a.CreatedAt, &a.box)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box)
 	return a, err
 }
 
@@ -250,7 +254,12 @@ func Deploy(ctx context.Context, tx pgx.Tx, e Environment, name, image string) (
 	if len(image) > 500 || !imageRE.MatchString(image) {
 		return Deployment{}, input.Error("image must be like registry.example.com/shop/web@sha256:DIGEST, with an optional tag before the @")
 	}
-	return deploy(ctx, tx, e, a, image)
+	return deploy(ctx, tx, e, a, image, "")
+}
+
+func digest(image string) string {
+	_, digest, _ := strings.Cut(image, "@")
+	return digest
 }
 
 // lastImage returns the image of the last deployment, or "" if there is none.
@@ -263,7 +272,7 @@ func lastImage(ctx context.Context, tx pgx.Tx, a Application) (image string, err
 	return image, err
 }
 
-func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image string) (Deployment, error) {
+func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image, rollbackTo string) (Deployment, error) {
 	vars, err := variables(ctx, tx, a.box)
 	if err != nil {
 		return Deployment{}, err
@@ -277,9 +286,9 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image 
 	if err != nil {
 		return Deployment{}, err
 	}
-	d := Deployment{ID: id, Image: image, State: op.State, Operation: op.ID}
-	err = tx.QueryRow(ctx, "INSERT INTO deployments (id, box, image, manifest, operation) VALUES ($1, $2, $3, $4, $5) RETURNING created_at",
-		id, a.box, image, manifest, op.ID).Scan(&d.CreatedAt)
+	d := Deployment{ID: id, Image: image, State: op.State, Operation: op.ID, RollbackTo: rollbackTo}
+	err = tx.QueryRow(ctx, "INSERT INTO deployments (id, box, image, manifest, operation, rollback_to) VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",
+		id, a.box, image, manifest, op.ID, rollbackTo).Scan(&d.CreatedAt)
 	return d, err
 }
 

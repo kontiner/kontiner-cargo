@@ -23,6 +23,7 @@ const (
 	CodeNoLogHistory          = "no_log_history"
 	CodeLogHistoryUnavailable = "log_history_unavailable"
 	CodeTooManyStreams        = "too_many_streams"
+	CodeCannotRollBack        = "cannot_roll_back"
 	CodeInternal              = "internal"
 )
 
