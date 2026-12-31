@@ -61,6 +61,8 @@ type Settings struct {
 	CPUMillis  int `json:"cpuMillis"`
 	MemoryMiB  int `json:"memoryMiB"`
 	StorageMiB int `json:"storageMiB"`
+	// Public gives the application a hostname that everyone can open.
+	Public bool `json:"public"`
 }
 
 // Defaults are the settings of an application that sets none.
@@ -92,7 +94,8 @@ func (s Settings) check() error {
 // Application is one program of a customer.
 type Application struct {
 	Name string `json:"name"`
-	// URL is empty without a domain, and works from the first deployment on.
+	// URL is empty without a domain, and unless the application is public. It
+	// works from the next deployment on.
 	URL string `json:"url,omitempty"`
 	Settings
 	// AutomaticDeploys is false after a rollback, until it is turned on.
@@ -125,7 +128,7 @@ type Deployment struct {
 }
 
 const (
-	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), '')"
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), '')"
 	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
 
 	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.rollback_to, d.created_at, o.finished_at
@@ -134,7 +137,7 @@ const (
 
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
-	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB,
+	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public,
 		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain)
 	a.setURL()
 	return a, err
@@ -183,13 +186,13 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 	}
 	box := newBox(e.Tenant, name)
 	a, err := one(ctx, db, `INSERT INTO applications
-			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+columns,
-		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB)
+			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+columns,
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public)
 	if err != nil {
 		return a, store.Inserted(err)
 	}
-	if err := fits(ctx, db, cluster, e.Tenant, box, s.need()); err != nil {
+	if err := fits(ctx, db, cluster, e.Tenant, box, s.need()); err != nil || !a.Public {
 		return a, err
 	}
 	return giveSubdomain(ctx, db, e, a)
@@ -269,10 +272,15 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		}
 	}
 	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
-			memory_mib = $6, storage_mib = $7 WHERE box = $1 RETURNING `+columns,
-		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB)
+			memory_mib = $6, storage_mib = $7, public = $8 WHERE box = $1 RETURNING `+columns,
+		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public)
 	if err != nil {
 		return a, err
+	}
+	if a.Public && a.subdomain == "" {
+		if a, err = giveSubdomain(ctx, tx, e, a); err != nil {
+			return a, err
+		}
 	}
 	return a, a.addCurrent(ctx, tx)
 }
@@ -334,11 +342,6 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image,
 		return Deployment{}, err
 	}
 	vars = slices.DeleteFunc(vars, func(v Variable) bool { return v.pending })
-	if a.subdomain == "" { // it was made by an older version
-		if a, err = giveSubdomain(ctx, tx, e, a); err != nil {
-			return Deployment{}, err
-		}
-	}
 	manifest, err := manifest(a, image, vars)
 	if err != nil {
 		return Deployment{}, err

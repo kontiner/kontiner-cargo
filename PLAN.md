@@ -170,7 +170,7 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 
 ## Domains and HTTPS
 
-- Every application gets a subdomain, such as `toko-web.apps.example.com`, under one wildcard certificate.
+- Every application that asks for it gets a subdomain, such as `toko-web.apps.example.com`, under one wildcard certificate.
 - For their own domain, customers point DNS at the server and prove ownership with a TXT record. The certificate is made after that.
 - A hostname has one owner. Kontiner refuses one that another tenant uses.
 

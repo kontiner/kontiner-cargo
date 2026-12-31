@@ -30,7 +30,7 @@ type Config struct {
 	// KontinerURL is the address of the API of Kontiner, and KontinerCerts the
 	// directory with ca.crt, tls.crt, and tls.key for it. Both or none are set.
 	KontinerURL, KontinerCerts string
-	// AppsDomain is the domain that every application gets a subdomain of, or
+	// AppsDomain is the domain that every public application gets a subdomain of, or
 	// empty.
 	AppsDomain string
 	// LokiURL is the address of the Loki of the cluster, if it has one.

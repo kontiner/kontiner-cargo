@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -242,9 +243,30 @@ func TestCargoProgram(t *testing.T) {
 		}
 		follow(d.ID)
 	}
-	go entrance(t.Context(), c)
-	deploy("a")
 	operator := c.client(t, "test", ca.RoleOperator)
+	// public makes it so, or private, as somebody does who wants it at once.
+	public := func(on bool, hosts int) {
+		t.Helper()
+		b := want(200, "PATCH", app+"/web", fmt.Sprintf(`{"public":%t}`, on))
+		if strings.Contains(b, `"url"`) != on {
+			t.Errorf("public %t: %s", on, b)
+		}
+		var d struct{ ID string }
+		if err := json.Unmarshal([]byte(want(202, "POST", app+"/web/deployments", `{}`)), &d); err != nil {
+			t.Fatal(err)
+		}
+		follow(d.ID)
+		if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != hosts {
+			t.Errorf("public %t: Ingresses %+v, %v", on, list, err)
+		}
+	}
+	// Without an address it needs no entrance.
+	deploy("a")
+	if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("a new application has an address: %+v, %v", list, err)
+	}
+	go entrance(t.Context(), c)
+	public(true, 1)
 	secrets := func(want int) {
 		t.Helper()
 		all, err := operator.ListBoxes(context.Background())
@@ -301,6 +323,7 @@ func TestCargoProgram(t *testing.T) {
 		t.Errorf("Boxes: %+v", list)
 	}
 	subdomain(t, c, operator, box, want(200, "GET", app+"/web", ""))
+	public(false, 0)
 	databases(t, operator, box, want, eventually)
 	logs(t, c, operator, box, func(path string) string { return want(200, "GET", app+"/web/logs"+path, "") })
 	want(202, "DELETE", app+"/web", "")
