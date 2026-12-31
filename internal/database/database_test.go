@@ -5,6 +5,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -164,6 +165,56 @@ func TestErrorDoesNotShowThePassword(t *testing.T) {
 			t.Errorf("%s: no error", url)
 		} else if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("the error shows the password: %v", err)
+		}
+	}
+}
+
+// Applications that had an address keep it, and all others are private.
+func TestPublicApplicationsStayPublic(t *testing.T) {
+	for _, domain := range []string{"apps.example.com", ""} {
+		pool := connect(t, dbtest.URL(t))
+		ctx := context.Background()
+		names, err := fs.Glob(embedded, "migrations/*.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := map[string]string{}
+		for _, name := range names {
+			if base := path.Base(name); base < "0021" {
+				b, err := fs.ReadFile(embedded, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before[base] = string(b)
+			}
+		}
+		if err := migrate(ctx, pool, files(before), discard); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO tenant_names (name) VALUES ('acme') ON CONFLICT DO NOTHING;
+			INSERT INTO tenants (name) VALUES ('acme');
+			INSERT INTO projects (tenant, name) VALUES ('acme', 'shop');
+			INSERT INTO environments (tenant, project, name) VALUES ('acme', 'shop', 'production');
+			INSERT INTO subdomains (name, tenant) VALUES ('shop-web', 'acme');
+			INSERT INTO applications (tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, subdomain)
+				SELECT 'acme', 'shop', 'production', name, name, 8080, '/', 1, 500, 512, 1024, subdomain FROM (VALUES ('web', 'shop-web'), ('older', NULL)) x (name, subdomain)`); err != nil {
+			t.Fatal(err)
+		}
+		if domain != "" {
+			if _, err := pool.Exec(ctx, "INSERT INTO apps_domain (domain) VALUES ($1)", domain); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all, err := fs.Sub(embedded, "migrations")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := migrate(ctx, pool, all, discard); err != nil {
+			t.Fatal(err)
+		}
+		public, private := count(t, pool, "SELECT count(*) FROM applications WHERE public AND name = 'web'"), count(t, pool, "SELECT count(*) FROM applications WHERE NOT public")
+		if want := map[string][2]int{"": {0, 2}, "apps.example.com": {1, 1}}[domain]; [2]int{public, private} != want {
+			t.Errorf("domain %q: %d public, %d private, want %v", domain, public, private, want)
 		}
 	}
 }

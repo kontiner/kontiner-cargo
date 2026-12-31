@@ -49,10 +49,23 @@ func TestSubdomainIsOneLabel(t *testing.T) {
 	}
 }
 
+var public = func(s Settings) Settings { s.Public = true; return s }(Defaults)
+
+// publish makes the application web public, or private.
+func (f fixture) publish(on bool) (a Application) {
+	f.Helper()
+	f.do(func(tx pgx.Tx) (err error) {
+		a, err = Update(context.Background(), tx, nil, f.env, "web", func(s *Settings) error { s.Public = on; return nil })
+		return err
+	})
+	return a
+}
+
+// create makes a public application.
 func (f fixture) create(e Environment, name string) (a Application) {
 	f.Helper()
 	f.do(func(tx pgx.Tx) (err error) {
-		a, err = Create(context.Background(), tx, nil, e, name, Defaults)
+		a, err = Create(context.Background(), tx, nil, e, name, public)
 		return err
 	})
 	return a
@@ -87,13 +100,50 @@ func TestSubdomains(t *testing.T) {
 			t.Errorf("want %q in\n%s", want, m)
 		}
 	}
-	if a := f.app(); a.URL != "" {
-		t.Errorf("without a domain: %s", a.URL)
+	const url = "https://shop-web.apps.example.com"
+	names := func() (n int) {
+		t.Helper()
+		if err := f.db.QueryRow(ctx, "SELECT count(*) FROM subdomains").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// It is private, and takes no name, until somebody asks.
+	domain("apps.example.com")
+	host("")
+	f.publish(false) // a change that asks for none
+	if a := f.app(); a.Public || a.URL != "" || names() != 0 {
+		t.Errorf("private: %+v, %d names", a, names())
+	}
+	domain("")
+	if a := f.publish(true); !a.Public || a.URL != "" {
+		t.Errorf("without a domain: %+v", a)
 	}
 	host("")
 	domain("apps.example.com")
-	if a := f.app(); a.URL != "https://shop-web.apps.example.com" {
+	if a := f.app(); a.URL != url {
 		t.Errorf("got %q", a.URL)
+	}
+	host("shop-web.apps.example.com")
+	first := f.app().Current
+	f.wait(f.deploy(image("b")), operation.Succeeded)
+	if a := f.publish(false); a.Public || a.URL != "" {
+		t.Errorf("private again: %+v", a)
+	}
+	host("")
+	// What it was at that time does not matter.
+	f.wait(f.deploy(image("b")), operation.Succeeded)
+	f.do(func(tx pgx.Tx) error {
+		d, err := Rollback(ctx, tx, f.env, "web", first.ID)
+		first = &d
+		return err
+	})
+	f.wait(*first, operation.Succeeded)
+	if m := f.fake.Manifest(f.app().box); strings.Contains(m, "Ingress") {
+		t.Errorf("a rollback made it public:\n%s", m)
+	}
+	if a := f.publish(true); a.URL != url || names() != 1 {
+		t.Errorf("public again: %q, %d names", a.URL, names())
 	}
 	host("shop-web.apps.example.com")
 	domain("other.example.com") // from the next deployment on
@@ -117,15 +167,6 @@ func TestSubdomains(t *testing.T) {
 	if a := f.create(other, "web"); !random.MatchString(a.URL) {
 		t.Errorf("another tenant: %q", a.URL)
 	}
-
-	// One that was made by the version before.
-	if _, err := f.db.Exec(ctx, "UPDATE applications SET subdomain = NULL WHERE box = $1", f.app().box); err != nil {
-		t.Fatal(err)
-	}
-	if a := f.app(); a.URL != "" {
-		t.Errorf("got %q", a.URL)
-	}
-	host("shop-web.apps.example.com")
 
 	// A deleted one leaves its name to its tenant.
 	if _, err := f.db.Exec(ctx, "DELETE FROM deployments"); err != nil {
@@ -204,7 +245,7 @@ func TestSubdomainsAtOnce(t *testing.T) {
 			// Hyphens that become one: each has the name of the first.
 			e := f.environment(Environment{"acme", project + strings.Repeat("-", i) + "-web", "production"})
 			wg.Go(func() {
-				errs[i] = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, e, "x", Defaults); return err })
+				errs[i] = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, e, "x", public); return err })
 			})
 		}
 		wg.Wait()
@@ -230,11 +271,11 @@ func TestSubdomainThatIsBeingTaken(t *testing.T) {
 	one, two := f.environment(Environment{"acme", "left", "production"}), f.environment(Environment{"acme", "left--web", "production"})
 	second := make(chan error, 1)
 	f.do(func(tx pgx.Tx) error {
-		if _, err := Create(ctx, tx, nil, one, "web-x", Defaults); err != nil {
+		if _, err := Create(ctx, tx, nil, one, "web-x", public); err != nil {
 			return err
 		}
 		go func() {
-			second <- pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, two, "x", Defaults); return err })
+			second <- pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, two, "x", public); return err })
 		}()
 		f.eventually("the second waits", func() bool {
 			waits := false

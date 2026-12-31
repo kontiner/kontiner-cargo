@@ -31,7 +31,7 @@ func image(c string) string { return "registry.example.com/shop/web@sha256:" + s
 
 // scripts/contract.sh sends such a manifest to the real Kontiner.
 func TestManifest(t *testing.T) {
-	got, err := manifest(Application{Name: "shop", Settings: Defaults, box: "cargo-shop-abc", privateImage: true, subdomain: "shop-web", domain: "apps.example.com"}, image("a"), []Variable{
+	got, err := manifest(Application{Name: "shop", Settings: public, box: "cargo-shop-abc", privateImage: true, subdomain: "shop-web", domain: "apps.example.com"}, image("a"), []Variable{
 		{Name: "API_KEY", Secret: true, ref: "var-abc"}, {Name: "LOG_LEVEL", Value: new("info")}})
 	if err != nil {
 		t.Fatal(err)

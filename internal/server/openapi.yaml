@@ -564,7 +564,7 @@ paths:
       operationId: createApplication
       tags: [Applications]
       summary: Make an application
-      description: It runs nothing until it is deployed. The name cannot change. Then it is open to everyone at its `url`.
+      description: It runs nothing until it is deployed. The name cannot change. It is private, unless you ask for an address with `public`.
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
@@ -2124,6 +2124,10 @@ components:
           maximum: 20480
           default: 1024
           description: "The most that each copy may write to files. They are lost when it stops."
+        public:
+          type: boolean
+          default: false
+          description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
     Settings:
       type: object
       additionalProperties: false
@@ -2157,9 +2161,12 @@ components:
           minimum: 16
           maximum: 20480
           description: "The most that each copy may write to files. They are lost when it stops."
+        public:
+          type: boolean
+          description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
     Application:
       type: object
-      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, automaticDeploys, createdAt]
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, automaticDeploys, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -2167,11 +2174,10 @@ components:
           type: string
           format: uri
           description: |
-            Where the application is on the internet, such as `https://shop-web.apps.example.com`. It works from the first deployment
+            Where the application is on the internet, such as `https://shop-web.apps.example.com`. It works from the next deployment
             on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
             with a random part if that is taken or too long. It does not change, and stays with the tenant when the application is
-            deleted. Missing if the operator set no domain, and for an application of an older version until it is
-            deployed again.
+            deleted. Missing if the application is not `public`, or the operator set no domain.
         port:
           type: integer
           minimum: 1024
@@ -2201,6 +2207,9 @@ components:
           minimum: 16
           maximum: 20480
           description: "The most that each copy may write to files. They are lost when it stops."
+        public:
+          type: boolean
+          description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
         automaticDeploys:
           type: boolean
           description: Whether a push to GitHub deploys. A rollback turns it off.

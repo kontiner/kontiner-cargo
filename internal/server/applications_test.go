@@ -176,12 +176,16 @@ func TestWithoutACluster(t *testing.T) {
 
 func TestURLOfAnApplication(t *testing.T) {
 	a := newAppAPI(t)
-	if b := a.want(200, "viewer", "GET", appsPath+"/web", ""); strings.Contains(b, `"url"`) {
-		t.Errorf("without a domain: %s", b)
-	}
 	if err := application.SetDomain(t.Context(), a.db, "apps.example.com"); err != nil {
 		t.Fatal(err)
 	}
+	if b := a.want(200, "viewer", "GET", appsPath+"/web", ""); strings.Contains(b, `"url"`) || !strings.Contains(b, `"public":false`) {
+		t.Errorf("nobody asked for an address: %s", b)
+	}
+	// Whoever may only deploy cannot open it to the internet.
+	wantError(t, a.call("developer", "PATCH", appsPath+"/web", `{"public":true}`), http.StatusForbidden, CodeForbidden)
+	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"public":"yes"}`), http.StatusBadRequest, CodeInvalidRequest)
+	a.want(200, "owner", "PATCH", appsPath+"/web", `{"public":true}`)
 	const want = `"url":"https://shop-web.apps.example.com"`
 	for what, b := range map[string]string{
 		"get":    a.want(200, "viewer", "GET", appsPath+"/web", ""),
@@ -192,8 +196,11 @@ func TestURLOfAnApplication(t *testing.T) {
 			t.Errorf("%s: got %s", what, b)
 		}
 	}
-	if b := a.want(201, "owner", "POST", appsPath, `{"name":"api"}`); !strings.Contains(b, `"url":"https://shop-api.apps.example.com"`) {
+	if b := a.want(201, "owner", "POST", appsPath, `{"name":"api","public":true}`); !strings.Contains(b, `"url":"https://shop-api.apps.example.com"`) {
 		t.Errorf("make: got %s", b)
+	}
+	if b := a.want(200, "owner", "PATCH", appsPath+"/web", `{"public":false}`); strings.Contains(b, `"url"`) {
+		t.Errorf("private: %s", b)
 	}
 	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"url":"https://bank.apps.example.com"}`), http.StatusBadRequest, CodeInvalidRequest)
 }

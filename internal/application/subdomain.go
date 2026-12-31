@@ -23,7 +23,7 @@ func CheckDomain(s string) error {
 	return nil
 }
 
-// SetDomain sets the domain that every application gets a subdomain of, or
+// SetDomain sets the domain that every public application gets a subdomain of, or
 // none if it is empty. A deployment uses the one of when it was started.
 func SetDomain(ctx context.Context, db *pgxpool.Pool, domain string) error {
 	if domain == "" {
@@ -67,7 +67,7 @@ func hyphens(s string) string {
 	return s
 }
 
-// giveSubdomain gives an application its name below the domain, also if no
+// giveSubdomain gives an application, when it first becomes public, its name below the domain, also if no
 // domain is set yet. If it is taken, was once by another tenant, or is too
 // long, it gets a random part. db must be a transaction.
 func giveSubdomain(ctx context.Context, db database.DB, e Environment, a Application) (Application, error) {
@@ -107,9 +107,10 @@ func (a *Application) setURL() {
 	}
 }
 
-// host is where the application is on the internet, or "".
+// host is where the application is on the internet, or "". One that is no
+// longer public keeps its subdomain, for when it is public again.
 func (a Application) host() string {
-	if a.subdomain == "" || a.domain == "" {
+	if !a.Public || a.subdomain == "" || a.domain == "" {
 		return ""
 	}
 	return a.subdomain + "." + a.domain
