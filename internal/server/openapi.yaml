@@ -17,6 +17,8 @@ tags:
   - name: Tenants
   - name: Projects
   - name: Environments
+  - name: Applications
+    description: One program of a customer, in one environment
   - name: Operations
     description: Work that takes longer than a request. Such a request returns at once with an operation to follow.
   - name: Keys
@@ -316,6 +318,218 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+    get:
+      operationId: listApplications
+      tags: [Applications]
+      summary: List the applications of an environment
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The applications, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applications]
+                properties:
+                  applications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createApplication
+      tags: [Applications]
+      summary: Make an application
+      description: It runs nothing until it is deployed. The name cannot change.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewApplication"
+      responses:
+        "201":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: getApplication
+      tags: [Applications]
+      summary: Get an application
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateApplication
+      tags: [Applications]
+      summary: Change the settings of an application
+      description: What you leave out stays. The settings are used from the next deployment on. To use them at once, deploy without an image.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Settings"
+      responses:
+        "200":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteApplication
+      tags: [Applications]
+      summary: Delete an application
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "202":
+          description: The operation that deletes it, after the deployments that wait
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/status:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: getApplicationStatus
+      tags: [Applications]
+      summary: What runs of an application now
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationStatus"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/deployments:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    get:
+      operationId: listDeployments
+      tags: [Applications]
+      summary: List the deployments of an application
+      x-roles: [platform, owner, developer, viewer]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/beforeDeployment"
+      responses:
+        "200":
+          description: One page, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deployments]
+                properties:
+                  deployments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Deployment"
+                  next:
+                    type: string
+                    description: Send it as `before` for the next page. Missing on the last page.
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: deploy
+      tags: [Applications]
+      summary: Deploy an image
+      description: Follow the operation, or this deployment, until it is `succeeded` or `failed`. If it fails, the version before goes on. Deployments of one application run one after the other.
+      x-roles: [platform, owner, developer]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewDeployment"
+      responses:
+        "202":
+          description: The deployment, which goes on after this answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/deployments/{deployment}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+      - $ref: "#/components/parameters/deployment"
+    get:
+      operationId: getDeployment
+      tags: [Applications]
+      summary: Get a deployment
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The deployment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/operations:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -529,6 +743,26 @@ components:
       schema:
         type: string
         maxLength: 128
+    application:
+      name: application
+      in: path
+      required: true
+      description: The name of the application
+      schema:
+        type: string
+    deployment:
+      name: deployment
+      in: path
+      required: true
+      description: The ID of the deployment
+      schema:
+        type: string
+    beforeDeployment:
+      name: before
+      in: query
+      description: The value of `next` from the previous page
+      schema:
+        type: string
     operation:
       name: operation
       in: path
@@ -602,6 +836,8 @@ components:
                       - `not_empty` (409): delete what is in it first
                       - `idempotency_key_reused` (409): the `Idempotency-Key` was used for another request
                       - `already_done` (409): the request was carried out before, and its answer held a secret that cannot be shown again
+                      - `being_deleted` (409): the application is being deleted
+                      - `kontiner_unavailable` (503): the cluster cannot be reached now
                       - `internal` (500)
                   message:
                     type: string
@@ -717,6 +953,183 @@ components:
         secret:
           type: string
           description: The key to send with requests. It is not stored and cannot be read again.
+    NewApplication:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        port:
+          type: integer
+          minimum: 1024
+          maximum: 65535
+          default: 8080
+          description: "Where the application listens. It also gets it as the variable `PORT`."
+        healthPath:
+          type: string
+          maxLength: 200
+          default: /
+          description: "Must answer 2xx or 3xx before an instance gets requests"
+        replicas:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 1
+          description: "How many copies run"
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          default: 500
+          description: "The most CPU of each copy, in thousandths of a core"
+        memoryMiB:
+          type: integer
+          minimum: 32
+          maximum: 16384
+          default: 512
+          description: "The most memory of each copy. One that uses more is stopped and started again."
+        storageMiB:
+          type: integer
+          minimum: 16
+          maximum: 20480
+          default: 1024
+          description: "The most that each copy may write to files. They are lost when it stops."
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        port:
+          type: integer
+          minimum: 1024
+          maximum: 65535
+          description: "Where the application listens. It also gets it as the variable `PORT`."
+        healthPath:
+          type: string
+          maxLength: 200
+          description: "Must answer 2xx or 3xx before an instance gets requests"
+        replicas:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: "How many copies run"
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          description: "The most CPU of each copy, in thousandths of a core"
+        memoryMiB:
+          type: integer
+          minimum: 32
+          maximum: 16384
+          description: "The most memory of each copy. One that uses more is stopped and started again."
+        storageMiB:
+          type: integer
+          minimum: 16
+          maximum: 20480
+          description: "The most that each copy may write to files. They are lost when it stops."
+    Application:
+      type: object
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        port:
+          type: integer
+          minimum: 1024
+          maximum: 65535
+          description: "Where the application listens. It also gets it as the variable `PORT`."
+        healthPath:
+          type: string
+          maxLength: 200
+          description: "Must answer 2xx or 3xx before an instance gets requests"
+        replicas:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: "How many copies run"
+        cpuMillis:
+          type: integer
+          minimum: 50
+          maximum: 8000
+          description: "The most CPU of each copy, in thousandths of a core"
+        memoryMiB:
+          type: integer
+          minimum: 32
+          maximum: 16384
+          description: "The most memory of each copy. One that uses more is stopped and started again."
+        storageMiB:
+          type: integer
+          minimum: 16
+          maximum: 20480
+          description: "The most that each copy may write to files. They are lost when it stops."
+        deleting:
+          type: boolean
+          description: It is being deleted, and cannot be changed
+        createdAt:
+          type: string
+          format: date-time
+        current:
+          $ref: "#/components/schemas/Deployment"
+    NewDeployment:
+      type: object
+      additionalProperties: false
+      properties:
+        image:
+          type: string
+          maxLength: 500
+          example: registry.example.com/shop/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          description: With its digest. Without an image, the one of the last deployment is used again.
+    Deployment:
+      type: object
+      description: In an application, `current` is the last one that succeeded
+      required: [id, image, state, operation, createdAt]
+      properties:
+        id:
+          type: string
+        image:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        reason:
+          type: string
+          description: Why it failed
+        operation:
+          type: string
+          description: The ID of its operation
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    ApplicationStatus:
+      type: object
+      required: [ready, instances]
+      properties:
+        ready:
+          type: integer
+          description: How many instances take requests
+        instances:
+          type: array
+          items:
+            $ref: "#/components/schemas/Instance"
+    Instance:
+      type: object
+      required: [id, phase, ready]
+      properties:
+        id:
+          type: string
+        phase:
+          type: string
+        ready:
+          type: boolean
+        stopping:
+          type: boolean
+        reason:
+          type: string
+          description: Such as why it failed
     Operation:
       type: object
       required: [id, tenant, kind, target, state, createdAt]

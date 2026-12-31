@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -24,15 +25,16 @@ type Server struct {
 	log      *slog.Logger
 	mux      *http.ServeMux
 	db       *pgxpool.Pool
+	cluster  kontiner.Cluster
 	keys     *auth.Keys
 	routes   map[string]auth.Action // the patterns that need a key
 	stopping atomic.Bool
 }
 
 // New returns a server with all routes. It takes requests while the
-// database answers.
-func New(log *slog.Logger, db *pgxpool.Pool) *Server {
-	s := &Server{log: log, db: db, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{}}
+// database answers. Without a cluster it is nil, and nothing can be deployed.
+func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster) *Server {
+	s := &Server{log: log, db: db, cluster: cluster, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{}}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -52,6 +54,7 @@ func New(log *slog.Logger, db *pgxpool.Pool) *Server {
 	})
 	s.mux.HandleFunc("GET /openapi.yaml", serveOpenAPI)
 	s.tenantRoutes()
+	s.applicationRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
 	s.operationRoutes()

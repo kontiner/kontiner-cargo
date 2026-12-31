@@ -17,6 +17,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
@@ -334,7 +335,7 @@ func TestTenantWithWorkIsNotDeleted(t *testing.T) {
 	del := func() error {
 		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { return tenant.Delete(ctx, tx, "acme") })
 	}
-	if err := del(); !errors.Is(err, tenant.ErrNotEmpty) {
+	if err := del(); !errors.Is(err, store.ErrNotEmpty) {
 		t.Fatalf("got %v", err)
 	}
 	f.run(f.worker(map[string]Handler{"k": func(context.Context, Operation) (Step, error) { return Done(), nil }}))

@@ -1,0 +1,301 @@
+// Package application keeps applications and deploys them. An application is
+// one Box in Kontiner.
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/savana-id/kontiner-cargo/internal/store"
+)
+
+// ErrDeleting is the answer to a change of an application that is being
+// deleted.
+var ErrDeleting = errors.New("the application is being deleted")
+
+// Environment says where an application is.
+type Environment struct{ Tenant, Project, Name string }
+
+func (e Environment) valid() bool { return input.ValidName(e.Project) && input.ValidName(e.Name) }
+
+// target names an application for operations and the activity log.
+func (e Environment) target(name string) string { return e.Project + "/" + e.Name + "/" + name }
+
+// Settings are what can be changed of an application. They are used from the
+// next deployment on.
+type Settings struct {
+	// Port is where the application listens, also given to it as PORT.
+	Port int `json:"port"`
+	// HealthPath must answer 2xx or 3xx before an instance gets requests.
+	HealthPath string `json:"healthPath"`
+	Replicas   int    `json:"replicas"`
+	// The most that each replica may use. StorageMiB is for files that are
+	// lost with the instance.
+	CPUMillis  int `json:"cpuMillis"`
+	MemoryMiB  int `json:"memoryMiB"`
+	StorageMiB int `json:"storageMiB"`
+}
+
+// Defaults are the settings of an application that sets none.
+var Defaults = Settings{Port: 8080, HealthPath: "/", Replicas: 1, CPUMillis: 500, MemoryMiB: 512, StorageMiB: 1024}
+
+var pathRE = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,199}$`)
+
+func (s Settings) check() error {
+	between := func(name string, n, least, most int) error {
+		if n < least || n > most {
+			return input.Error(fmt.Sprintf("%s must be from %d to %d", name, least, most))
+		}
+		return nil
+	}
+	var path error
+	if !pathRE.MatchString(s.HealthPath) {
+		path = input.Error("healthPath must be a path such as /healthz, with at most 200 characters")
+	}
+	return errors.Join(
+		// Containers have no capabilities, so they cannot use lower ports.
+		between("port", s.Port, 1024, 65535), path,
+		between("replicas", s.Replicas, 1, 10),
+		between("cpuMillis", s.CPUMillis, 50, 8000),
+		between("memoryMiB", s.MemoryMiB, 32, 16384),
+		between("storageMiB", s.StorageMiB, 16, 20480))
+}
+
+// Application is one program of a customer.
+type Application struct {
+	Name string `json:"name"`
+	Settings
+	// Deleting is true until its Box is gone.
+	Deleting  bool      `json:"deleting,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	// Current is the last deployment that succeeded. If a later one failed,
+	// Kontiner went back to this one.
+	Current *Deployment `json:"current,omitempty"`
+
+	box string
+}
+
+// Deployment is one version of an application.
+type Deployment struct {
+	ID    string `json:"id"`
+	Image string `json:"image"`
+	// State, Reason, and FinishedAt are those of the operation.
+	State      operation.State `json:"state"`
+	Reason     string          `json:"reason,omitempty"`
+	Operation  string          `json:"operation"`
+	CreatedAt  time.Time       `json:"createdAt"`
+	FinishedAt *time.Time      `json:"finishedAt,omitempty"`
+}
+
+const (
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, deleting, created_at, box"
+	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
+
+	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.created_at, o.finished_at
+		FROM deployments d JOIN operations o ON o.id = d.operation WHERE d.box = $1`
+)
+
+func scan(row pgx.CollectableRow) (Application, error) {
+	var a Application
+	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB,
+		&a.Deleting, &a.CreatedAt, &a.box)
+	return a, err
+}
+
+func one(ctx context.Context, db database.DB, sql string, args ...any) (Application, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return Application{}, err
+	}
+	a, err := pgx.CollectExactlyOneRow(rows, scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = store.ErrNotFound
+	}
+	return a, err
+}
+
+func (a *Application) addCurrent(ctx context.Context, db database.DB) error {
+	d, err := store.One[Deployment](ctx, db, deployments+" AND o.state = 'succeeded' ORDER BY d.seq DESC LIMIT 1", a.box)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	a.Current = &d
+	return err
+}
+
+// Create makes an application. It runs nothing until it is deployed.
+func Create(ctx context.Context, db database.DB, e Environment, name string, s Settings) (Application, error) {
+	if !e.valid() {
+		return Application{}, store.ErrNotFound
+	}
+	if err := errors.Join(input.Name(name), s.check()); err != nil {
+		return Application{}, err
+	}
+	// An operator sees this name, so it starts with the one that people know.
+	box := "cargo-" + name + "-" + strings.ToLower(rand.Text()[:12])
+	a, err := one(ctx, db, `INSERT INTO applications
+			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+columns,
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB)
+	return a, store.Inserted(err)
+}
+
+// List returns the applications of an environment, by name.
+func List(ctx context.Context, db database.DB, e Environment) ([]Application, error) {
+	if !e.valid() {
+		return nil, store.ErrNotFound
+	}
+	var exists bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM environments WHERE tenant = $1 AND project = $2 AND name = $3)",
+		e.Tenant, e.Project, e.Name).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, store.ErrNotFound
+	}
+	rows, err := db.Query(ctx, "SELECT "+columns+" FROM applications"+where+` ORDER BY name COLLATE "C"`, e.Tenant, e.Project, e.Name)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scan)
+	for i := range list {
+		err = errors.Join(err, list[i].addCurrent(ctx, db))
+	}
+	return list, err
+}
+
+// Get returns an application.
+func Get(ctx context.Context, db database.DB, e Environment, name string) (Application, error) {
+	a, err := find(ctx, db, e, name, "")
+	if err != nil {
+		return a, err
+	}
+	return a, a.addCurrent(ctx, db)
+}
+
+func find(ctx context.Context, db database.DB, e Environment, name, lock string) (Application, error) {
+	if !e.valid() || !input.ValidName(name) {
+		return Application{}, store.ErrNotFound
+	}
+	return one(ctx, db, "SELECT "+columns+" FROM applications"+where+" AND name = $4 "+lock, e.Tenant, e.Project, e.Name, name)
+}
+
+// forChange returns an application that nobody else changes until the end of
+// the transaction, and that is not being deleted.
+func forChange(ctx context.Context, tx pgx.Tx, e Environment, name string) (Application, error) {
+	a, err := find(ctx, tx, e, name, "FOR NO KEY UPDATE")
+	if err == nil && a.Deleting {
+		err = ErrDeleting
+	}
+	return a, err
+}
+
+// Update changes the settings with change, which gets the ones of now.
+func Update(ctx context.Context, tx pgx.Tx, e Environment, name string, change func(*Settings) error) (Application, error) {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return a, err
+	}
+	s := a.Settings
+	if err := change(&s); err != nil {
+		return a, err
+	}
+	if err := s.check(); err != nil {
+		return a, err
+	}
+	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
+			memory_mib = $6, storage_mib = $7 WHERE box = $1 RETURNING `+columns,
+		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB)
+	if err != nil {
+		return a, err
+	}
+	return a, a.addCurrent(ctx, tx)
+}
+
+// An image has a digest, so that it is the same on every node and after a
+// rollback. The rest is what Kontiner accepts.
+var imageRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.\-]*(:[0-9]+)?/[a-z0-9._/\-]+(:[A-Za-z0-9._\-]{1,128})?@sha256:[a-f0-9]{64}$`)
+
+// Deploy starts a deployment of an image, or of the image of the last
+// deployment if image is empty, such as to use new settings.
+func Deploy(ctx context.Context, tx pgx.Tx, e Environment, name, image string) (Deployment, error) {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return Deployment{}, err
+	}
+	if image == "" {
+		err := tx.QueryRow(ctx, "SELECT image FROM deployments WHERE box = $1 ORDER BY seq DESC LIMIT 1", a.box).Scan(&image)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Deployment{}, input.Error("image is missing: there is no earlier deployment to take it from")
+		}
+		if err != nil {
+			return Deployment{}, err
+		}
+	}
+	if len(image) > 500 || !imageRE.MatchString(image) {
+		return Deployment{}, input.Error("image must be like registry.example.com/shop/web@sha256:DIGEST, with an optional tag before the @")
+	}
+	manifest, err := manifest(a, image)
+	if err != nil {
+		return Deployment{}, err
+	}
+	id := "dep_" + strings.ToLower(rand.Text())
+	op, err := operation.Start(ctx, tx, e.Tenant, deployKind, e.target(name), deployInput{id})
+	if err != nil {
+		return Deployment{}, err
+	}
+	d := Deployment{ID: id, Image: image, State: op.State, Operation: op.ID}
+	err = tx.QueryRow(ctx, "INSERT INTO deployments (id, box, image, manifest, operation) VALUES ($1, $2, $3, $4, $5) RETURNING created_at",
+		id, a.box, image, manifest, op.ID).Scan(&d.CreatedAt)
+	return d, err
+}
+
+// Deployments returns up to limit deployments of an application, the newest
+// first. With before, only the ones older than that deployment.
+func Deployments(ctx context.Context, db database.DB, e Environment, name, before string, limit int) ([]Deployment, error) {
+	a, err := find(ctx, db, e, name, "")
+	if err != nil {
+		return nil, err
+	}
+	return store.Many[Deployment](ctx, db, deployments+` AND ($2 = '' OR d.seq < (SELECT seq FROM deployments WHERE box = $1 AND id = $2))
+		ORDER BY d.seq DESC LIMIT $3`, a.box, before, limit)
+}
+
+var deploymentRE = regexp.MustCompile(`^dep_[a-z0-9]+$`)
+
+// ValidDeploymentID reports whether id can be the ID of a deployment.
+func ValidDeploymentID(id string) bool { return deploymentRE.MatchString(id) }
+
+// GetDeployment returns a deployment of an application.
+func GetDeployment(ctx context.Context, db database.DB, e Environment, name, id string) (Deployment, error) {
+	a, err := find(ctx, db, e, name, "")
+	if err != nil {
+		return Deployment{}, err
+	}
+	if !ValidDeploymentID(id) {
+		return Deployment{}, store.ErrNotFound
+	}
+	return store.One[Deployment](ctx, db, deployments+" AND d.id = $2", a.box, id)
+}
+
+// Delete starts deleting an application, after the deployments that wait.
+func Delete(ctx context.Context, tx pgx.Tx, e Environment, name string) (operation.Operation, error) {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return operation.Operation{}, err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE applications SET deleting = true WHERE box = $1", a.box); err != nil {
+		return operation.Operation{}, err
+	}
+	return operation.Start(ctx, tx, e.Tenant, deleteKind, e.target(name), deleteInput{a.box})
+}

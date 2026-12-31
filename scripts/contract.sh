@@ -1,8 +1,13 @@
 #!/bin/sh
-# Runs kontinertest.Contract against the real master of the Kontiner version
-# in go.mod, inside a test of a temporary copy of it. No cluster is needed.
+# Compares the Kontiner of the tests with the real master of the version in
+# go.mod, and deploys to that with the real program. This happens in a test of
+# a temporary copy of Kontiner, so no cluster is needed, and no container runs.
 set -eu
 cd "$(dirname "$0")/.."
+
+if [ -z "${KONTINER_CARGO_TEST_DATABASE_URL:-}" ]; then
+	exec scripts/with-postgres.sh "$0"
+fi
 
 go mod download github.com/savana-id/kontiner
 source=$(go list -m -f '{{.Dir}}' github.com/savana-id/kontiner)
@@ -14,21 +19,12 @@ cp -R "$source/." "$copy"
 chmod -R u+w "$copy"
 mkdir "$copy/sdk/kontinertest"
 cp internal/kontiner/kontinertest/contract.go "$copy/sdk/kontinertest/"
-cat >"$copy/sdk/cargo_contract_test.go" <<'EOF'
-package sdk_test
+cp scripts/contract_test.go.txt "$copy/sdk/cargo_contract_test.go"
+go build -o "$copy/kontiner-cargo" ./cmd/kontiner-cargo
+export CARGO_PROGRAM="$copy/kontiner-cargo"
 
-import (
-	"testing"
-
-	"github.com/savana-id/kontiner/internal/ca"
-	"github.com/savana-id/kontiner/sdk/kontinertest"
-)
-
-func TestCargoContract(t *testing.T) {
-	kontinertest.Contract(t, startCluster(t).client(t, "cargo", ca.RoleOperator), "shop", "registry.lab.example/web:1")
-}
-EOF
 cd "$copy"
-# -v, to see that the test ran.
-go test -count=1 -v -run '^TestCargoContract$' ./sdk >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
+# -v, to see that the tests ran.
+go test -count=1 -v -run '^TestCargo' ./sdk >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
 grep '^--- PASS: TestCargoContract' "$copy/out"
+grep '^--- PASS: TestCargoProgram' "$copy/out"

@@ -16,16 +16,18 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
 // api is a server with the tenants acme and other, and a key of each role.
 type api struct {
 	*testing.T
-	s    *Server
-	db   *pgxpool.Pool
-	keys map[string]string // such as "platform", "owner", or "other-owner"
-	logs *bytes.Buffer
+	s       *Server
+	db      *pgxpool.Pool
+	keys    map[string]string // such as "platform", "owner", or "other-owner"
+	logs    *bytes.Buffer
+	cluster *kontinertest.Fake
 }
 
 func newAPI(t *testing.T) *api {
@@ -41,8 +43,8 @@ func newAPI(t *testing.T) *api {
 		}
 	}
 	keys := auth.NewKeys(db)
-	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}}
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db)
+	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, cluster: kontinertest.New()}
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

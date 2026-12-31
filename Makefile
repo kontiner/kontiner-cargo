@@ -14,7 +14,7 @@ test:
 build:
 	go build -o bin/kontiner-cargo ./cmd/kontiner-cargo
 
-# Compares the Kontiner of the tests with the real one. Run it after an
+# Compares the Kontiner of the tests with the real one, and deploys to that. Run it after an
 # upgrade of github.com/savana-id/kontiner.
 contract:
 	scripts/contract.sh
