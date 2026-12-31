@@ -29,6 +29,7 @@ To run it in a cluster, see [install](install/README.md).
 | `KONTINER_CARGO_WEBHOOK_SECRET` | none | Signs the events. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
 | `KONTINER_CARGO_GITHUB_…` | none | The [GitHub App](#github-app) |
 | `KONTINER_CARGO_URL`, `KONTINER_CARGO_HARBOR_…` | none | The [registry](#registry) |
+| `KONTINER_CARGO_ACTIVITY_DAYS` | `90` | Older entries of the [activity log](#activity-log) are deleted, when the program starts and then each day. From 1 to 3650, or `forever` |
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 
@@ -104,6 +105,8 @@ Only a platform key can do this. **A tenant without a quota has no limits,** so 
 ### Activity log
 
 Every change is stored with the key that made it, in the same transaction. A website can send the name of its user in the header `Kontiner-Cargo-User`. That name is not verified. Read the log at `/v1/tenants/{tenant}/activity`, or at `/v1/activity` with a platform key.
+
+**Entries are deleted after 90 days,** and cannot be brought back. Set `KONTINER_CARGO_ACTIVITY_DAYS` before the first start if you must keep them longer, such as `forever` during a legal dispute. A backup of the database still has them until it expires. Send an ID that says nothing about the person, and not an email address.
 
 ### Long work
 

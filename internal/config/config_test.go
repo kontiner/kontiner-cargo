@@ -18,7 +18,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{Listen: ":8080", DatabaseURL: "postgres://db/x", LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}); c != want {
+	if want := (Config{Listen: ":8080", DatabaseURL: "postgres://db/x", ActivityDays: 90, LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
 }
@@ -35,12 +35,13 @@ func TestSettings(t *testing.T) {
 		"KONTINER_CARGO_LOKI_URL":       "http://10.0.0.5:30310",
 		"KONTINER_CARGO_APPS_DOMAIN":    "apps.example.com",
 		"KONTINER_CARGO_STOP_TIMEOUT":   "5s",
+		"KONTINER_CARGO_ACTIVITY_DAYS":  "30",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs", AppsDomain: "apps.example.com", LokiURL: "http://10.0.0.5:30310",
-		WebhookURL: "https://example.com/hook", WebhookSecret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", LogLevel: slog.LevelDebug, StopTimeout: 5 * time.Second}); c != want {
+		WebhookURL: "https://example.com/hook", WebhookSecret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", ActivityDays: 30, LogLevel: slog.LevelDebug, StopTimeout: 5 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
 }
@@ -54,6 +55,7 @@ func TestEveryWrongSettingIsNamed(t *testing.T) {
 		"KONTINER_CARGO_WEBHOOK_SECRET": "",
 		"KONTINER_CARGO_APPS_DOMAIN":    "*.example.com",
 		"KONTINER_CARGO_STOP_TIMEOUT":   "-1s",
+		"KONTINER_CARGO_ACTIVITY_DAYS":  "0",
 	}
 	_, err := Load(env(bad))
 	if err == nil {
@@ -176,7 +178,7 @@ func TestSettingsInFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{Listen: ":9000", DatabaseURL: "postgres://db/x", LogLevel: slog.LevelDebug, StopTimeout: 20 * time.Second}); c != want {
+	if want := (Config{Listen: ":9000", DatabaseURL: "postgres://db/x", ActivityDays: 90, LogLevel: slog.LevelDebug, StopTimeout: 20 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
 	if _, err := load(map[string]string{"KONTINER_CARGO_LOG_LEVEL": "warn"}); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_LOG_LEVEL:") {
@@ -189,5 +191,14 @@ func TestSettingsInFiles(t *testing.T) {
 	dir = filepath.Join(dir, "missing")
 	if _, err := load(map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x"}); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_SETTINGS:") {
 		t.Errorf("no directory: %v", err)
+	}
+}
+
+func TestActivityDays(t *testing.T) {
+	for v, want := range map[string]int{"": 90, "1": 1, "3650": 3650, "forever": 0, "0": -1, "-5": -1, "3651": -1, "90d": -1, "never": -1} {
+		c, err := Load(env(map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x", "KONTINER_CARGO_ACTIVITY_DAYS": v}))
+		if (err != nil) != (want < 0) || err == nil && c.ActivityDays != want {
+			t.Errorf("%q: got %d, %v", v, c.ActivityDays, err)
+		}
 	}
 }

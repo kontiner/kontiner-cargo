@@ -1609,6 +1609,7 @@ paths:
       operationId: listTenantActivity
       tags: [Activity]
       summary: Who changed what in a tenant
+      description: The operator chooses how long entries are kept, 90 days if nothing else is set.
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/limit"
@@ -1624,6 +1625,7 @@ paths:
       operationId: listActivity
       tags: [Activity]
       summary: Who changed what in the whole installation
+      description: The operator chooses how long entries are kept, 90 days if nothing else is set.
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/limit"
