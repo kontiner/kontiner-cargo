@@ -22,6 +22,7 @@ type handler func(w http.ResponseWriter, r *http.Request, key auth.Key) error
 // routes under /v1 are added with it or with change. In a path with {tenant}, the tenant
 // exists and the key may act for it when h is called.
 func (s *Server) handle(pattern string, action auth.Action, h handler) {
+	s.routes[pattern] = action
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		key, err := s.authorize(r, action)
 		if err == nil {
