@@ -220,9 +220,9 @@ func TestLostWebhooks(t *testing.T) {
 
 func TestOnlyTheNewestCommitDeploysItself(t *testing.T) {
 	a := newRegistryAPI(t)
-	for run, head := range map[string]string{"1": strings.Repeat("d", 40), "2": ""} { // "" is a branch that is gone
+	for i, head := range []string{"", strings.Repeat("d", 40)} { // "" is a branch that is gone
 		a.gh.SetHead(head)
-		if w := a.finish(map[string]any{"run_id": run}); w.Code != 200 || strings.Contains(w.Body.String(), `"deployment"`) || !strings.Contains(w.Body.String(), "not the newest") {
+		if w := a.finish(map[string]any{"run_id": fmt.Sprint(i + 1)}); w.Code != 200 || strings.Contains(w.Body.String(), `"deployment"`) || !strings.Contains(w.Body.String(), "not the newest") {
 			t.Errorf("head %q: got %d %s", head, w.Code, w.Body)
 		}
 	}
@@ -242,7 +242,7 @@ func TestOnlyTheNewestCommitDeploysItself(t *testing.T) {
 	if w := a.finish(map[string]any{"run_id": "1", "run_attempt": "2"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"deployment"`) || strings.Contains(w.Body.String(), "notDeployed") {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
-	if b := a.builds(); b[1].Attempt != 2 || b[1].Deployment == nil || b[1].NotDeployed != "" {
+	if b := a.builds(); len(b) != 3 || b[2].Attempt != 2 || b[2].Deployment == nil || b[2].NotDeployed != "" {
 		t.Errorf("got %+v", b)
 	}
 }
