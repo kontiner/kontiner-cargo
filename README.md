@@ -22,6 +22,10 @@ bin/kontiner-cargo       # serves on port 8080
 
 `/healthz` says that the program runs, and `/readyz` that it takes requests: the database answers, and the program is not stopping. The program updates its tables when it starts ([rules](internal/database/migrations/README.md)).
 
+### API
+
+[`openapi.yaml`](internal/server/openapi.yaml) describes the API. The program serves it at `/openapi.yaml`, without a key. The tests fail when a route is not in it, or when an answer differs from it.
+
 ### Keys
 
 ```sh

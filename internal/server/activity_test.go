@@ -33,12 +33,8 @@ func (a *api) activity(key, path string) activityPage {
 const activityPath = "/v1/tenants/acme/activity"
 
 func (a *api) asUser(user, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest("POST", keysPath, strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+a.keys["platform"])
-	r.Header.Set(userHeader, user)
-	w := httptest.NewRecorder()
-	a.s.ServeHTTP(w, r)
-	return w
+	a.Helper()
+	return a.send("platform", "POST", keysPath, body, map[string]string{userHeader: user})
 }
 
 func TestChangesAreLogged(t *testing.T) {

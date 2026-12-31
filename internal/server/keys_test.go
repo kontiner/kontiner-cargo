@@ -58,6 +58,14 @@ func newAPI(t *testing.T) *api {
 
 // call sends a request with a key by its name in a.keys, or else as it is.
 func (a *api) call(key, method, path, body string) *httptest.ResponseRecorder {
+	a.Helper()
+	return a.send(key, method, path, body, nil)
+}
+
+// send is call with more headers. It also compares the request and the answer
+// with the OpenAPI description.
+func (a *api) send(key, method, path, body string, header map[string]string) *httptest.ResponseRecorder {
+	a.Helper()
 	if k, ok := a.keys[key]; ok {
 		key = k
 	}
@@ -65,8 +73,12 @@ func (a *api) call(key, method, path, body string) *httptest.ResponseRecorder {
 	if key != "" {
 		r.Header.Set("Authorization", "Bearer "+key)
 	}
+	for k, v := range header {
+		r.Header.Set(k, v)
+	}
 	w := httptest.NewRecorder()
 	a.s.ServeHTTP(w, r)
+	checkDescribed(a.T, r, body, w)
 	return w
 }
 
@@ -153,6 +165,9 @@ func TestMadeKeyWorksUntilRevoked(t *testing.T) {
 		}
 	}
 	wantError(t, a.call(k.Secret, "GET", keysPath, ""), http.StatusUnauthorized, CodeUnauthorized)
+	if w := a.call("owner", "GET", keysPath, ""); strings.Count(w.Body.String(), `"revokedAt"`) != 1 {
+		t.Errorf("the list does not show one revoked key: %s", w.Body)
+	}
 }
 
 func TestExpiredKey(t *testing.T) {
@@ -165,6 +180,9 @@ func TestExpiredKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantError(t, a.call(k.Secret, "GET", keysPath, ""), http.StatusUnauthorized, CodeUnauthorized)
+	if w := a.call("owner", "GET", keysPath, ""); strings.Count(w.Body.String(), `"expiresAt"`) != 1 {
+		t.Errorf("the list does not show one key that expired: %s", w.Body)
+	}
 }
 
 func TestSecretIsShownOnceAndNotStored(t *testing.T) {

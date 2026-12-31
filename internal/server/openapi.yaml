@@ -1,0 +1,299 @@
+openapi: 3.0.3
+info:
+  title: Kontiner Cargo
+  version: v1
+  description: |
+    Deploys applications from GitHub on Kontiner.
+
+    - Send an API key with every request, as `Authorization: Bearer KEY`. `x-roles` lists the roles that may make a request.
+    - A platform key controls every tenant. Keep it on a server, and never send it to a browser.
+    - Something that the key has no access to looks the same as something that does not exist: `404`.
+    - Within `v1`, answers can get new fields, and errors new codes. Ignore the ones that you do not know. Anything that would break a client comes in a new version.
+servers:
+  - url: /
+security:
+  - key: []
+tags:
+  - name: Keys
+  - name: Activity
+
+paths:
+  /v1/tenants/{tenant}/keys:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listKeys
+      tags: [Keys]
+      summary: List the keys of a tenant
+      description: Includes the ones that are expired or revoked.
+      x-roles: [platform, owner]
+      responses:
+        "200":
+          description: The keys, the oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Key"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createKey
+      tags: [Keys]
+      summary: Make a key for a tenant
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role]
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: "#/components/schemas/KeyName"
+                role:
+                  $ref: "#/components/schemas/TenantRole"
+                expiresAt:
+                  type: string
+                  format: date-time
+                  description: Must be in the future. Without it the key does not expire.
+      responses:
+        "201":
+          description: The key. This is the only time that its secret is shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewKey"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/keys/{key}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - name: key
+        in: path
+        required: true
+        description: The ID of the key, not its secret
+        schema:
+          type: string
+    delete:
+      operationId: revokeKey
+      tags: [Keys]
+      summary: Revoke a key
+      description: It stops working at once and stays in the list. Revoking it again changes nothing.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+      responses:
+        "204":
+          description: The key is revoked
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/activity:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listTenantActivity
+      tags: [Activity]
+      summary: Who changed what in a tenant
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/before"
+      responses:
+        "200":
+          $ref: "#/components/responses/Activity"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/activity:
+    get:
+      operationId: listActivity
+      tags: [Activity]
+      summary: Who changed what in the whole installation
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/before"
+      responses:
+        "200":
+          $ref: "#/components/responses/Activity"
+        default:
+          $ref: "#/components/responses/Error"
+
+components:
+  securitySchemes:
+    key:
+      type: http
+      scheme: bearer
+
+  parameters:
+    tenant:
+      name: tenant
+      in: path
+      required: true
+      description: The name of the tenant
+      schema:
+        type: string
+    user:
+      name: Kontiner-Cargo-User
+      in: header
+      description: The user of your website for whom you make the request, for the activity log. It is not verified. UTF-8.
+      schema:
+        type: string
+        maxLength: 200
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    before:
+      name: before
+      in: query
+      description: The value of `next` from the previous page
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+  responses:
+    Activity:
+      description: One page, the newest first
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [activity]
+            properties:
+              activity:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityEntry"
+              next:
+                type: integer
+                format: int64
+                description: Send it as `before` for the next page. Missing on the last page.
+    Error:
+      description: The request failed, and changed nothing
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message, requestId]
+                properties:
+                  code:
+                    type: string
+                    description: |
+                      Stable, so that you can show your own text:
+
+                      - `invalid_request` (400): the message says what is wrong
+                      - `unauthorized` (401): the key is missing, unknown, expired, or revoked
+                      - `forbidden` (403): the role of the key does not allow this
+                      - `not_found` (404)
+                      - `method_not_allowed` (405)
+                      - `internal` (500)
+                  message:
+                    type: string
+                    description: For people. It can change.
+                  requestId:
+                    type: string
+                    description: Also in the header `X-Request-Id`. Give it to the operator when you ask for help.
+
+  schemas:
+    TenantRole:
+      type: string
+      enum: [owner, developer, viewer]
+      description: |
+        - `owner`: everything in one tenant
+        - `developer`: deploy, roll back, change variables, and read logs
+        - `viewer`: read status and logs
+    KeyName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: For people, such as what the key is used for
+    KeyID:
+      type: string
+      example: key_475tf7vzxz5gfxrs4e5fj4af6m
+    Key:
+      type: object
+      required: [id, tenant, role, name, createdAt]
+      properties: &key
+        id:
+          $ref: "#/components/schemas/KeyID"
+        tenant:
+          type: string
+        role:
+          $ref: "#/components/schemas/TenantRole"
+        name:
+          $ref: "#/components/schemas/KeyName"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+    NewKey:
+      type: object
+      required: [id, tenant, role, name, createdAt, secret]
+      properties:
+        <<: *key
+        secret:
+          type: string
+          description: The key to send with requests. It is not stored and cannot be read again.
+    ActivityEntry:
+      type: object
+      required: [id, at, action, target]
+      properties:
+        id:
+          type: integer
+          format: int64
+        at:
+          type: string
+          format: date-time
+        tenant:
+          type: string
+          description: Missing if the change is about the whole installation
+        action:
+          type: string
+          description: Such as `key.create` or `key.revoke`
+        target:
+          type: string
+          description: What was changed, such as the ID of a key
+        key:
+          type: object
+          description: The key that made the change, as it was then. Missing if it was made on the command line.
+          required: [id, role, name]
+          properties:
+            id:
+              $ref: "#/components/schemas/KeyID"
+            role:
+              type: string
+              enum: [platform, owner, developer, viewer]
+            name:
+              $ref: "#/components/schemas/KeyName"
+        user:
+          type: string
+          description: What was sent as `Kontiner-Cargo-User`. Not verified.
+        requestId:
+          type: string
