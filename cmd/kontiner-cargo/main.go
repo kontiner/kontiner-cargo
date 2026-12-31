@@ -14,6 +14,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
@@ -67,6 +68,13 @@ func run() error {
 		history = logs.NewHistory(cfg.LokiURL)
 	}
 
+	var app *github.App
+	if cfg.GitHub != (github.Settings{}) {
+		if app, err = github.New(cfg.GitHub); err != nil {
+			return err
+		}
+	}
+
 	worker := operation.NewWorker(db, log, handlers)
 	background := []func(context.Context){worker.Run}
 	if cfg.WebhookURL != "" {
@@ -90,7 +98,7 @@ func run() error {
 	for _, run := range background {
 		wg.Go(func() { run(ctx) })
 	}
-	err = server.New(log, db, cluster, history).Serve(ctx, l, cfg.StopTimeout)
+	err = server.New(log, db, cluster, history, app).Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
 	wg.Wait()
 	return err

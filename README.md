@@ -23,6 +23,7 @@ bin/kontiner-cargo       # serves on port 8080
 | `KONTINER_CARGO_LOKI_URL` | none | The Loki of the cluster, for older logs, such as `http://10.0.0.5:30310` after `kt setup monitoring` |
 | `KONTINER_CARGO_WEBHOOK_URL` | none | The address of the website that is told about events, such as `https://example.com/webhooks`. Only HTTPS, and not in a private network |
 | `KONTINER_CARGO_WEBHOOK_SECRET` | none | Signs the events. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
+| `KONTINER_CARGO_GITHUB_…` | none | The [GitHub App](#github-app) |
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 
@@ -52,3 +53,21 @@ A request that starts long work returns at once with an operation, to follow at 
 ### Webhooks
 
 The website is told when a deploy succeeded or failed, and when the volume of a database is 85% full. Requests are signed as [Standard Webhooks](https://www.standardwebhooks.com) describes, and repeated for 3 days until the website answers `2xx`. The tag Webhooks in `openapi.yaml` has the details. Events from while no address is set are not sent later.
+
+### GitHub App
+
+Register one GitHub App for your installation of Kontiner Cargo. Customers see its name and logo.
+
+- **Callback URL:** a page of your website, which gets the customer back. Turn on "Request user authorization (OAuth) during installation".
+- **Webhook URL:** `https://YOUR-CARGO/github/webhook`, with a random secret of at least 20 characters.
+- **Permissions:** only Metadata, to read, for now. Ask for no permission of the organization: then administrators of a repository can install the App too.
+
+| Setting | |
+|---|---|
+| `KONTINER_CARGO_GITHUB_APP` | The name in its address, `github.com/apps/NAME` |
+| `KONTINER_CARGO_GITHUB_CLIENT_ID` | |
+| `KONTINER_CARGO_GITHUB_CLIENT_SECRET` | |
+| `KONTINER_CARGO_GITHUB_PRIVATE_KEY_FILE` | The `.pem` file that GitHub made |
+| `KONTINER_CARGO_GITHUB_WEBHOOK_SECRET` | |
+
+The tag GitHub in `openapi.yaml` says how a website links a customer. This was not tried with the real GitHub yet, only with a copy of what its documentation says.

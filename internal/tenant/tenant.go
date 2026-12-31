@@ -68,14 +68,18 @@ func Update(ctx context.Context, db database.DB, name, displayName string) (Tena
 }
 
 // Delete deletes a tenant without projects and without work that runs, and
-// its keys and finished operations. db must be a
-// transaction.
+// its keys, finished operations, and links to GitHub. db must be a transaction.
 func Delete(ctx context.Context, db database.DB, name string) error {
 	if _, err := db.Exec(ctx, "DELETE FROM api_keys WHERE tenant = $1", name); err != nil {
 		return err
 	}
 	if _, err := db.Exec(ctx, "DELETE FROM operations WHERE tenant = $1 AND finished_at IS NOT NULL", name); err != nil {
 		return err
+	}
+	for _, table := range []string{"github_links", "github_installations"} {
+		if _, err := db.Exec(ctx, "DELETE FROM "+table+" WHERE tenant = $1", name); err != nil {
+			return err
+		}
 	}
 	return store.Deleted(db.Exec(ctx, "DELETE FROM tenants WHERE name = $1", name))
 }

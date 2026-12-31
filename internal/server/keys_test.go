@@ -44,7 +44,7 @@ func newAPI(t *testing.T) *api {
 	}
 	keys := auth.NewKeys(db)
 	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, cluster: kontinertest.New()}
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster, nil)
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster, nil, nil)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role
