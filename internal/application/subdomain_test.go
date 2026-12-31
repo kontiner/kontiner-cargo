@@ -30,16 +30,20 @@ func TestCheckDomain(t *testing.T) {
 
 func TestSubdomainIsOneLabel(t *testing.T) {
 	long := strings.Repeat("a", 30)
-	for _, x := range [][4]string{
-		{"shop", "web", "", "shop-web"},
-		{"shop", "web", "abc234", "shop-web-abc234"},
-		{"xn--bcher-kva", "web", "", "xn-bcher-kva-web"},
-		{"a---b", "c", "", "a-b-c"},
-		{long, long, "", long + "-" + long},
-		{long, long, "abc234", long + "-" + long[:25] + "-abc234"},
-		{long, strings.Repeat("a", 24) + "-b", "abc234", long + "-" + long[:24] + "-abc234"},
+	for _, x := range [][5]string{
+		{"shop", "production", "web", "", "shop-web"},
+		{"shop", "production", "web", "abc234", "shop-web-abc234"},
+		{"shop", "staging", "web", "", "shop-web-staging"},
+		{"shop", "staging", "web", "abc234", "shop-web-staging-abc234"},
+		{"xn--bcher-kva", "production", "web", "", "xn-bcher-kva-web"},
+		{"a---b", "d--e", "c", "", "a-b-c-d-e"},
+		{long, "production", long, "", long + "-" + long},
+		{long, "production", long, "abc234", long + "-" + long[:25] + "-abc234"},
+		{long, "production", strings.Repeat("a", 24) + "-b", "abc234", long + "-" + long[:24] + "-abc234"},
+		{long, "staging", long, "abc234", long + "-" + long[:17] + "-staging-abc234"},
+		{long, long, long, "abc234", long[:25] + "-" + long + "-abc234"},
 	} {
-		if got := subdomain(x[0], x[1], x[2]); got != x[3] || len(got) > 63 {
+		if got := subdomain(Environment{"acme", x[0], x[1]}, x[2], x[3]); got != x[4] || len(got) > 63 {
 			t.Errorf("%q: got %q", x, got)
 		}
 	}
@@ -98,10 +102,13 @@ func TestSubdomains(t *testing.T) {
 	host("")
 	domain("apps.example.com")
 
-	// Each of these would have the same name.
-	random := regexp.MustCompile(`^https://shop-web-[a-z2-7]{6}\.apps\.example\.com$`)
-	if a := f.create(f.environment(Environment{"acme", "shop", "staging"}), "web"); !random.MatchString(a.URL) {
+	if a := f.create(f.environment(Environment{"acme", "shop", "staging"}), "web"); a.URL != "https://shop-web-staging.apps.example.com" {
 		t.Errorf("another environment: %q", a.URL)
+	}
+	// Each of these would have the name of another one.
+	random := regexp.MustCompile(`^https://shop-web-[a-z2-7]{6}\.apps\.example\.com$`)
+	if a := f.create(f.env, "web-staging"); !regexp.MustCompile(`^https://shop-web-staging-[a-z2-7]{6}\.apps\.example\.com$`).MatchString(a.URL) {
+		t.Errorf("like the one in staging: %q", a.URL)
 	}
 	if _, err := tenant.Create(ctx, f.db, "other", ""); err != nil {
 		t.Fatal(err)
@@ -135,6 +142,51 @@ func TestSubdomains(t *testing.T) {
 	}
 }
 
+// TestSubdomainSaysTheEnvironment makes the application of staging first.
+func TestSubdomainSaysTheEnvironment(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := SetDomain(ctx, f.db, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	live, staging := f.environment(Environment{"acme", "new", "production"}), f.environment(Environment{"acme", "new", "staging"})
+	for _, x := range []struct {
+		e    Environment
+		want string
+	}{{staging, "https://new-web-staging.example.com"}, {live, "https://new-web.example.com"}} {
+		if a := f.create(x.e, "web"); a.URL != x.want {
+			t.Errorf("%s: got %q", x.e.Name, a.URL)
+		}
+	}
+
+	// Too long, so it is cut, and has a random part from the start.
+	long := strings.Repeat("a", 30)
+	if a := f.create(f.environment(Environment{"acme", long, "staging"}), long); !regexp.MustCompile(`^https://a{30}-a{17}-staging-[a-z2-7]{6}\.example\.com$`).MatchString(a.URL) {
+		t.Errorf("long: got %q", a.URL)
+	}
+
+	// Before, the first one got the short name in any environment. It keeps it.
+	old := f.environment(Environment{"acme", "old", "staging"})
+	box := f.create(old, "web").box
+	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ('old-web', 'acme')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(ctx, "UPDATE applications SET subdomain = 'old-web' WHERE box = $1", box); err != nil {
+		t.Fatal(err)
+	}
+	const kept = "https://old-web.example.com"
+	if a := f.create(f.environment(Environment{"acme", "old", "production"}), "web"); a.URL == kept || !strings.HasPrefix(a.URL, "https://old-web-") {
+		t.Errorf("production beside an old one: %q", a.URL)
+	}
+	f.do(func(tx pgx.Tx) error {
+		_, err := Deploy(ctx, tx, old, "web", image("a"))
+		return err
+	})
+	if a, err := Get(ctx, f.db, old, "web"); err != nil || a.URL != kept {
+		t.Errorf("an old one moved to %q, %v", a.URL, err)
+	}
+}
+
 func TestSubdomainsAtOnce(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -142,16 +194,17 @@ func TestSubdomainsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One name is new, and one is left from an application that was deleted.
-	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ('left-web', 'acme')"); err != nil {
+	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ('left-web-x', 'acme')"); err != nil {
 		t.Fatal(err)
 	}
 	for _, project := range []string{"new", "left"} {
 		var wg sync.WaitGroup
 		errs := make([]error, 8)
 		for i := range errs {
-			e := f.environment(Environment{"acme", project, "env-" + string(rune('a'+i))})
+			// Hyphens that become one: each has the name of the first.
+			e := f.environment(Environment{"acme", project + strings.Repeat("-", i) + "-web", "production"})
 			wg.Go(func() {
-				errs[i] = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, e, "web", Defaults); return err })
+				errs[i] = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, e, "x", Defaults); return err })
 			})
 		}
 		wg.Wait()
@@ -161,7 +214,7 @@ func TestSubdomainsAtOnce(t *testing.T) {
 			}
 		}
 		n, plain := 0, 0
-		if err := f.db.QueryRow(ctx, "SELECT count(DISTINCT subdomain), count(*) FILTER (WHERE subdomain = project || '-web') FROM applications WHERE project = $1", project).Scan(&n, &plain); err != nil || n != 8 || plain != 1 {
+		if err := f.db.QueryRow(ctx, "SELECT count(DISTINCT subdomain), count(*) FILTER (WHERE subdomain = $1 || '-web-x') FROM applications WHERE project LIKE $1 || '-%'", project).Scan(&n, &plain); err != nil || n != 8 || plain != 1 {
 			t.Errorf("%s: got %d names, %d without a random part, %v", project, n, plain, err)
 		}
 	}
@@ -171,17 +224,17 @@ func TestSubdomainsAtOnce(t *testing.T) {
 func TestSubdomainThatIsBeingTaken(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ('left-web', 'acme')"); err != nil {
+	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ('left-web-x', 'acme')"); err != nil {
 		t.Fatal(err)
 	}
-	one, two := f.environment(Environment{"acme", "left", "one"}), f.environment(Environment{"acme", "left", "two"})
+	one, two := f.environment(Environment{"acme", "left", "production"}), f.environment(Environment{"acme", "left--web", "production"})
 	second := make(chan error, 1)
 	f.do(func(tx pgx.Tx) error {
-		if _, err := Create(ctx, tx, nil, one, "web", Defaults); err != nil {
+		if _, err := Create(ctx, tx, nil, one, "web-x", Defaults); err != nil {
 			return err
 		}
 		go func() {
-			second <- pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, two, "web", Defaults); return err })
+			second <- pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := Create(ctx, tx, nil, two, "x", Defaults); return err })
 		}()
 		f.eventually("the second waits", func() bool {
 			waits := false

@@ -34,30 +34,50 @@ func SetDomain(ctx context.Context, db *pgxpool.Pool, domain string) error {
 	return err
 }
 
-const maxLabel = 63 // of a part of a hostname
+const (
+	maxLabel = 63 // of a part of a hostname
 
-// subdomain is one label, because a wildcard certificate covers only one. Two
-// hyphens become one, since a name that begins with xn-- stands for other
-// letters, and could look like the name of somebody else.
-func subdomain(project, name, suffix string) string {
-	s := project + "-" + name
+	// production is the environment whose applications have the short names.
+	production = "production"
+)
+
+// subdomain is one label, because a wildcard certificate covers only one. It
+// says the environment, unless that is production. Two hyphens become one,
+// since a name that begins with xn-- stands for other letters, and could look
+// like the name of somebody else.
+//
+// With a suffix, the project and application are cut to what fits. Without
+// one, the result can be longer than maxLabel.
+func subdomain(e Environment, name, suffix string) string {
+	s, end := hyphens(e.Project+"-"+name), ""
+	if e.Name != production {
+		end = "-" + hyphens(e.Name)
+	}
+	if suffix != "" {
+		end += "-" + suffix
+		s = strings.TrimRight(s[:min(len(s), maxLabel-len(end))], "-")
+	}
+	return s + end
+}
+
+func hyphens(s string) string {
 	for strings.Contains(s, "--") {
 		s = strings.ReplaceAll(s, "--", "-")
 	}
-	if suffix == "" {
-		return s
-	}
-	most := maxLabel - 1 - len(suffix)
-	return strings.TrimRight(s[:min(len(s), most)], "-") + "-" + suffix
+	return s
 }
 
 // giveSubdomain gives an application its name below the domain, also if no
-// domain is set yet. If it is taken, or was once by another tenant, it gets a
-// random part. db must be a transaction.
+// domain is set yet. If it is taken, was once by another tenant, or is too
+// long, it gets a random part. db must be a transaction.
 func giveSubdomain(ctx context.Context, db database.DB, e Environment, a Application) (Application, error) {
+	random := func() string { return strings.ToLower(rand.Text()[:6]) }
 	suffix := ""
+	if len(subdomain(e, a.Name, "")) > maxLabel {
+		suffix = random()
+	}
 	for {
-		name := subdomain(e.Project, a.Name, suffix)
+		name := subdomain(e, a.Name, suffix)
 		if _, err := db.Exec(ctx, "INSERT INTO subdomains (name, tenant) VALUES ($1, $2) ON CONFLICT DO NOTHING", name, e.Tenant); err != nil {
 			return a, err
 		}
@@ -77,7 +97,7 @@ func giveSubdomain(ctx context.Context, db database.DB, e Environment, a Applica
 				return a, err
 			}
 		}
-		suffix = strings.ToLower(rand.Text()[:6])
+		suffix = random()
 	}
 }
 
