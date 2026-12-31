@@ -96,7 +96,7 @@ func TestLinkAnInstallation(t *testing.T) {
 	if w := a.link("other-owner", "other", a.begin("other-owner", "other"), a.gh.Code("siti"), 7); w.Code != 201 {
 		t.Errorf("after the unlink: %d %s", w.Code, w.Body)
 	}
-	a.want(204, "platform", "DELETE", "/v1/tenants/other", "") // with its link
+	a.want(202, "platform", "DELETE", "/v1/tenants/other?deleteImages=true", "") // with its link
 
 	if s := a.logs.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "ghu_") || strings.Contains(s, state) {
 		t.Errorf("the log has a secret: %s", s)

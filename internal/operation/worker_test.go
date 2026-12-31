@@ -333,7 +333,7 @@ func TestTenantWithWorkIsNotDeleted(t *testing.T) {
 	ctx := context.Background()
 	op := f.start("k", "x", nil)
 	del := func() error {
-		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { return tenant.Delete(ctx, tx, "acme") })
+		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { _, err := tenant.Delete(ctx, tx, "acme"); return err })
 	}
 	if err := del(); !errors.Is(err, store.ErrNotEmpty) {
 		t.Fatalf("got %v", err)

@@ -137,14 +137,54 @@ paths:
       operationId: deleteTenant
       tags: [Tenants]
       summary: Delete a tenant and its keys
-      description: Refused with `not_empty` while it has projects.
+      description: |
+        Refused with `not_empty` while it has projects. Its keys stop at once.
+
+        All images of the tenant are deleted too, also those that the customer pushed under another name, and nobody can
+        bring them back. This goes on after the answer, mostly for less than a minute. If the registry fails, it is tried
+        again until it works. The data of databases is not part of this: it stays in the cluster when a database is deleted.
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"
         - $ref: "#/components/parameters/idempotencyKey"
+        - name: deleteImages
+          in: query
+          required: true
+          description: Must be `true`, to confirm that all images are deleted. Ask the user before.
+          schema:
+            type: boolean
+            enum: [true]
       responses:
-        "204":
-          description: The tenant is deleted
+        "202":
+          description: The tenant is deleted. Its images can still be there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedTenant"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/deleted-tenants/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The name that the tenant had
+        schema:
+          type: string
+    get:
+      operationId: getDeletedTenant
+      tags: [Tenants]
+      summary: Get what became of a deleted tenant
+      description: Such as whether its images are gone.
+      x-roles: [platform]
+      responses:
+        "200":
+          description: The deleted tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedTenant"
         default:
           $ref: "#/components/responses/Error"
 
@@ -604,6 +644,8 @@ paths:
       summary: Build an application from a repository on GitHub
       description: |
         Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off or the branch has a newer commit by then.
+
+        The registry is for these images only. What a customer pushes there under another name is deleted after 24 hours, unless an application uses it. Tell the customer.
 
         If the application had another repository or branch, the workflow there is deleted. Send this again to write the newest workflow.
       x-roles: [platform, owner]
@@ -1620,6 +1662,22 @@ components:
         createdAt:
           type: string
           format: date-time
+    DeletedTenant:
+      type: object
+      required: [name, deletedAt, images]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        deletedAt:
+          type: string
+          format: date-time
+        images:
+          type: string
+          enum: [deleting, deleted, kept]
+          description: |
+            - `deleting`: the registry has not confirmed yet that they are gone.
+            - `deleted`: they are gone, or there never were any.
+            - `kept`: the project in the registry was there before Kontiner Cargo used it. The operator must delete it.
     Project:
       type: object
       required: [name, createdAt]

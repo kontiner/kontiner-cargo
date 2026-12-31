@@ -24,6 +24,7 @@ func (s *Server) tenantRoutes() {
 	s.handle("GET "+oneTenant, auth.ReadStatus, s.getTenant)
 	s.change("PATCH "+oneTenant, auth.ManageTenants, "tenant.update", updateTenant)
 	s.change("DELETE "+oneTenant, auth.ManageTenants, "tenant.delete", deleteTenant)
+	s.handle("GET /v1/deleted-tenants/{name}", auth.ManageTenants, s.getDeletedTenant)
 
 	s.handle("GET "+projects, auth.ReadStatus, s.listProjects)
 	s.change("POST "+projects, auth.ManageProjects, "project.create", createProject)
@@ -129,8 +130,18 @@ func updateTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 }
 
 func deleteTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	// Not in a body: some programs send none with DELETE.
+	if r.URL.Query().Get("deleteImages") != "true" {
+		return result{}, input.Error("this deletes all images of the tenant too, for good; add ?deleteImages=true to confirm that")
+	}
 	name := r.PathValue("tenant")
-	return result{status: http.StatusNoContent, target: name}, tenant.Delete(r.Context(), tx, name)
+	d, err := tenant.Delete(r.Context(), tx, name)
+	return result{status: http.StatusAccepted, body: d, target: name}, err
+}
+
+func (s *Server) getDeletedTenant(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	d, err := tenant.GetDeleted(r.Context(), s.db, r.PathValue("name"))
+	return answer(w, d, err)
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
