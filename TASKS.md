@@ -41,7 +41,11 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Yes. Start stage 1 on a test cluster only. Keep customer access closed through stage 2 and replace the operator certificate before onboarding.
   - [ ] **CARGO-7.2** For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.79 does (`make contract`).
 - [x] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
-- [ ] **CARGO-9 Applications.** One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
+- [~] **CARGO-9 Applications.** Built, with limits for each copy instead of the Box (K-11); waits for CARGO-9.1 and CARGO-9.2. One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
+  - [x] **CARGO-9.1 [CHATGPT]** Confirm: an application reserves all of its memory, but only a quarter of its CPU limit, so more applications fit on a node and share the CPU when it is busy. See `internal/application/manifest.go`.
+    - Yes. Per replica, request the full memory limit and 25% of the CPU limit (minimum 10m). Keep the full CPU limit for bursts and quota accounting.
+  - [x] **CARGO-9.2 [CHATGPT]** Does the first version need applications that do not answer HTTP, such as a queue worker? Every deployment gets a readiness check, and Kontiner's is HTTP only, so such an application cannot be deployed now.
+    - No. Require an HTTP readiness endpoint for v1 applications. A worker can expose an internal HTTP health endpoint. Defer workers without one until Kontiner supports another readiness check.
 - [ ] **CARGO-10 Variables.** Secret values as a Secret, others as a Config. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
 - [ ] **CARGO-11 Logs.** Recent logs as a stream, and older ones from Loki if it is installed. *Needs: CARGO-9.*
 - [ ] **CARGO-12 Rollback.** To one of the last five deploys. Automatic deploys stop after it, and `shareWith` is checked again. The answer says that the database is not restored. *Needs: CARGO-9.*
@@ -51,7 +55,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 ### GitHub
 
 - [ ] **CARGO-15 GitHub App.** Link an installation to a tenant with a value that works once. Check the signature of every webhook. Refuse an installation of another tenant. *Needs: CARGO-6.*
-- [ ] **CARGO-16 Registry access.** Check GitHub's OIDC token and that the repository belongs to the tenant, then create a robot account for that tenant's project. Revoke it after the build, or after a time limit. One Harbor project per tenant, with a quota. A repository pushes only to its own tenant's images. *Needs: CARGO-15.*
+- [ ] **CARGO-16 Registry access.** Check GitHub's OIDC token and that the repository belongs to the tenant, then create a robot account for that tenant's project. Revoke it after the build, or after a time limit. One Harbor project per tenant, with a quota. A repository pushes only to its own tenant's images, and an application uses only its own tenant's images from this registry: until then any image can be deployed. *Needs: CARGO-15.*
   - [x] **CARGO-16.1 [CHATGPT]** Does open source Harbor accept GitHub's OIDC token, mapped to a robot account? Name the version and the documentation.
     - Harbor 2.15.0 documents no direct GitHub Actions token mapping to robots. [OIDC](https://goharbor.io/docs/2.15.0/administration/configure-authentication/oidc-auth/) authenticates users. [Project robots](https://goharbor.io/docs/2.15.0/working-with-projects/project-configuration/create-robot-accounts/) use a secret. Have Cargo verify the token and repository binding, issue credentials for that tenant’s project, and revoke them after the build or on timeout.
   - [x] **CARGO-16.2 [CHATGPT]** Is a registry on one node acceptable? If that node is down, builds cannot push and other nodes cannot pull new images.
@@ -82,12 +86,13 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
   - [ ] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
     - Recommend Cloudflare DNS-01 first, subject to confirming who hosts the deployment zone.
     - **Open, for the project owner:** who hosts the DNS zone of the deployment domain?
+- [ ] **K-11 Box limits in the Go SDK.** Kontiner's API can set the limit of a Box, but its Go SDK v0.1.79 cannot. *Needs: nothing.*
 - [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
 
 ## Stage 3: the first version
 
 - [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
-- [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5.*
+- [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5, K-11.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
 - [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. The guide says to restart Kontiner Cargo before the old certificate is revoked: a new certificate is used for new connections, but an open one keeps the old certificate. *Needs: CARGO-20.*
   - [x] **CARGO-23.1 [CHATGPT]** How is Kontiner Cargo's own certificate stored and renewed?

@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
@@ -47,10 +48,15 @@ func run() error {
 		return platformKey(ctx, db, args[1:], os.Stdout, os.Stderr)
 	}
 
+	var cluster kontiner.Cluster
+	var handlers map[string]operation.Handler
 	if cfg.KontinerURL == "" {
 		log.Warn("no Kontiner cluster is set, so nothing can be deployed")
-	} else if _, err := kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
-		return err // CARGO-9 is the first to use the connection
+	} else {
+		if cluster, err = kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
+			return err
+		}
+		handlers = application.Handlers(db, cluster)
 	}
 
 	l, err := net.Listen("tcp", cfg.Listen)
@@ -58,10 +64,10 @@ func run() error {
 		return err
 	}
 	log.Info("listening", "address", l.Addr().String())
-	worker := operation.NewWorker(db, log, nil) // CARGO-9 adds the first kind
+	worker := operation.NewWorker(db, log, handlers)
 	worked := make(chan struct{})
 	go func() { defer close(worked); worker.Run(ctx) }()
-	err = server.New(log, db).Serve(ctx, l, cfg.StopTimeout)
+	err = server.New(log, db, cluster).Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
 	<-worked
 	return err

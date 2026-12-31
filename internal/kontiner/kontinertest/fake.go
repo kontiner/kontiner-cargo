@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 
 	"go.yaml.in/yaml/v3"
@@ -57,6 +59,20 @@ func (f *Fake) Finish(operation, phase, reason string) {
 	defer f.mu.Unlock()
 	r := f.operations[operation]
 	r.result.Phase, r.result.Reason = phase, reason
+}
+
+// SetInstances says what runs in a Box.
+func (f *Fake) SetInstances(name string, instances ...sdk.Instance) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.boxes[name].box.Instances = instances
+}
+
+// Boxes returns the names of the Boxes, sorted.
+func (f *Fake) Boxes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.boxes))
 }
 
 // Manifest returns the last manifest applied to a Box, or "".

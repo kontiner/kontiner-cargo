@@ -89,8 +89,13 @@ func TestNoRouteLetsAnotherTenantIn(t *testing.T) {
 	a := newAPI(t)
 	a.want(201, "owner", "POST", projectsPath, `{"name":"shop"}`)
 	a.want(201, "owner", "POST", environmentsPath, `{"name":"production"}`)
+	a.want(201, "owner", "POST", environmentsPath+"/production/applications", `{"name":"web"}`)
+	var dep struct{ ID string }
+	if err := json.Unmarshal([]byte(a.want(202, "owner", "POST", environmentsPath+"/production/applications/web/deployments", `{"image":"`+image+`"}`)), &dep); err != nil {
+		t.Fatal(err)
+	}
 	made := a.make("owner", `{"name":"x","role":"viewer"}`)
-	path := strings.NewReplacer("{tenant}", "acme", "{project}", "shop", "{environment}", "production", "{key}", made.ID, "{operation}", a.operation("acme", "x").ID)
+	path := strings.NewReplacer("{tenant}", "acme", "{project}", "shop", "{environment}", "production", "{key}", made.ID, "{application}", "web", "{deployment}", dep.ID, "{operation}", a.operation("acme", "x").ID)
 	before := a.activity("platform", "/v1/activity").Activity[0].ID
 	n := 0
 	for pattern, action := range a.s.routes {

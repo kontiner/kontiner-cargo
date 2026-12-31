@@ -1,0 +1,143 @@
+// scripts/contract.sh copies this file into the tests of Kontiner's SDK, which
+// can run a real master and a worker that starts no containers.
+package sdk_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/savana-id/kontiner/internal/ca"
+	"github.com/savana-id/kontiner/sdk"
+	"github.com/savana-id/kontiner/sdk/kontinertest"
+)
+
+func TestCargoContract(t *testing.T) {
+	kontinertest.Contract(t, startCluster(t).client(t, "cargo", ca.RoleOperator), "shop", "registry.lab.example/web:1")
+}
+
+// The real program deploys to the real master.
+func TestCargoProgram(t *testing.T) {
+	c := startCluster(t)
+	certs := t.TempDir()
+	cert, key, err := c.m.CA.IssueClient("cargo", ca.RoleOperator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"ca.crt": c.caPEM, "tls.crt": cert, "tls.key": key} {
+		if err := os.WriteFile(filepath.Join(certs, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const address = "127.0.0.1:18097"
+	env := append(os.Environ(), "KONTINER_CARGO_DATABASE_URL="+os.Getenv("KONTINER_CARGO_TEST_DATABASE_URL"),
+		"KONTINER_CARGO_LISTEN="+address, "KONTINER_CARGO_KONTINER_URL="+c.server, "KONTINER_CARGO_KONTINER_CERTS="+certs)
+	program := func(args ...string) *exec.Cmd {
+		cmd := exec.Command(os.Getenv("CARGO_PROGRAM"), args...)
+		cmd.Env = env
+		return cmd
+	}
+	secret, err := program("platform-key", "create", "contract").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	serve := program()
+	serve.Stderr = &log
+	if err := serve.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = serve.Process.Signal(os.Interrupt)
+		_ = serve.Wait()
+		if t.Failed() {
+			t.Logf("the log of the program:\n%s", &log)
+		}
+	})
+
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		r, err := http.NewRequest(method, "http://"+address+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(secret)))
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	want := func(status int, method, path, body string) string {
+		t.Helper()
+		got, b := call(method, path, body)
+		if got != status {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, got, b, status)
+		}
+		return b
+	}
+	eventually := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(60 * time.Second); !ok(); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timeout: %s", what)
+			}
+		}
+	}
+	eventually("the program is ready", func() bool { code, _ := call("GET", "/readyz", ""); return code == 200 })
+
+	const app = "/v1/tenants/acme/projects/shop/environments/production/applications"
+	want(201, "POST", "/v1/tenants", `{"name":"acme"}`)
+	want(201, "POST", "/v1/tenants/acme/projects", `{"name":"shop"}`)
+	want(201, "POST", "/v1/tenants/acme/projects/shop/environments", `{"name":"production"}`)
+	want(201, "POST", app, `{"name":"web","replicas":2}`)
+	deploy := func(digit string) {
+		t.Helper()
+		var d struct{ ID, State, Reason string }
+		b := want(202, "POST", app+"/web/deployments", `{"image":"registry.lab.example/web@sha256:`+strings.Repeat(digit, 64)+`"}`)
+		if err := json.Unmarshal([]byte(b), &d); err != nil {
+			t.Fatal(err)
+		}
+		eventually("the deployment ends", func() bool {
+			if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/deployments/"+d.ID, "")), &d); err != nil {
+				t.Fatal(err)
+			}
+			return d.State == "succeeded" || d.State == "failed"
+		})
+		if d.State != "succeeded" {
+			t.Fatalf("got %+v", d)
+		}
+	}
+	deploy("a")
+	deploy("b")
+	if b := want(200, "GET", app+"/web/status", ""); !strings.Contains(b, `"ready":2`) {
+		t.Errorf("status: %s", b)
+	}
+	operator := c.client(t, "test", ca.RoleOperator)
+	boxes := func() []sdk.BoxSummary {
+		t.Helper()
+		list, err := operator.ListBoxes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, "cargo-web-") {
+		t.Errorf("Boxes: %+v", list)
+	}
+	want(202, "DELETE", app+"/web", "")
+	eventually("the application is gone", func() bool { code, _ := call("GET", app+"/web", ""); return code == 404 })
+	if list := boxes(); len(list) != 0 {
+		t.Errorf("Boxes after the delete: %+v", list)
+	}
+}

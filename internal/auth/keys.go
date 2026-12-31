@@ -15,16 +15,14 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 // prefix makes a key easy to recognize, for people and for secret scanners.
 const prefix = "kcargo_"
 
-// Errors.
-var (
-	ErrInvalidKey = errors.New("the key is unknown, expired, or revoked")
-	ErrNotFound   = errors.New("not found")
-)
+// ErrInvalidKey is the answer to a key that cannot be used.
+var ErrInvalidKey = errors.New("the key is unknown, expired, or revoked")
 
 // Key describes an API key, without the key itself.
 type Key struct {
@@ -82,7 +80,7 @@ func (k *Keys) Create(ctx context.Context, tenant string, role Role, name string
 	key, err := pgx.CollectExactlyOneRow(rows, scan)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.ConstraintName == "api_keys_tenant_fkey" {
-		return Key{}, "", ErrNotFound // the tenant was deleted a moment ago
+		return Key{}, "", store.ErrNotFound // the tenant was deleted a moment ago
 	}
 	if err != nil {
 		return Key{}, "", fmt.Errorf("create key: %w", err)
@@ -125,12 +123,12 @@ var idRE = regexp.MustCompile(`^key_[a-z0-9]+$`)
 // activity log can still name it.
 func (k *Keys) Revoke(ctx context.Context, tenant, id string) error {
 	if !idRE.MatchString(id) {
-		return ErrNotFound
+		return store.ErrNotFound
 	}
 	tag, err := k.db.Exec(ctx, `UPDATE api_keys SET revoked_at = coalesce(revoked_at, now())
 		WHERE id = $1 AND coalesce(tenant, '') = $2`, id, tenant)
 	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return store.ErrNotFound
 	}
 	return err
 }

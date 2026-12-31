@@ -13,9 +13,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/savana-id/kontiner-cargo/internal/activity"
+	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 // handler answers a request that key may make.
@@ -122,14 +123,14 @@ func (s *Server) authorize(r *http.Request, action auth.Action) (auth.Key, error
 	}
 	if name := r.PathValue("tenant"); name != "" && name != key.Tenant {
 		if key.Role != auth.Platform {
-			return auth.Key{}, auth.ErrNotFound
+			return auth.Key{}, store.ErrNotFound
 		}
 		ok, err := s.keys.TenantExists(r.Context(), name)
 		if err != nil {
 			return auth.Key{}, err
 		}
 		if !ok {
-			return auth.Key{}, auth.ErrNotFound
+			return auth.Key{}, store.ErrNotFound
 		}
 	}
 	return key, nil
@@ -147,16 +148,21 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 			"Send a valid API key as \"Authorization: Bearer KEY\". This one is missing, unknown, expired, or revoked.")
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, CodeForbidden, "The role of this API key does not allow this.")
-	case errors.Is(err, auth.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "This does not exist, or the API key has no access to it.")
-	case errors.Is(err, tenant.ErrExists):
+	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, CodeAlreadyExists, "This name is taken. The name of a deleted tenant stays taken.")
-	case errors.Is(err, tenant.ErrNotEmpty):
+	case errors.Is(err, store.ErrNotEmpty):
 		writeError(w, http.StatusConflict, CodeNotEmpty, "This is not empty. Delete what is in it first, and wait for operations that run.")
 	case errors.Is(err, errKeyReused):
 		writeError(w, http.StatusConflict, CodeIdempotencyKeyReused, "This Idempotency-Key was used for another request. Use a new one for each request.")
 	case errors.As(err, &done):
 		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
+	case errors.Is(err, application.ErrDeleting):
+		writeError(w, http.StatusConflict, CodeBeingDeleted, "This application is being deleted.")
+	case unavailable(err):
+		s.log.Error("Kontiner did not answer as expected", "requestId", w.Header().Get(requestIDHeader), "error", err)
+		writeError(w, http.StatusServiceUnavailable, CodeKontinerUnavailable, "The cluster cannot be reached now. Try again later.")
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, CodeInvalidRequest, err.Error())
 	default:

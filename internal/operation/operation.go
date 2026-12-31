@@ -15,8 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 // State of an operation.
@@ -67,7 +67,7 @@ func one(ctx context.Context, db database.DB, sql string, args ...any) (Operatio
 	}
 	o, err := pgx.CollectExactlyOneRow(rows, scan)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = auth.ErrNotFound
+		err = store.ErrNotFound
 	}
 	return o, err
 }
@@ -97,7 +97,7 @@ func ValidID(id string) bool { return idRE.MatchString(id) }
 // Get returns an operation of a tenant.
 func Get(ctx context.Context, db database.DB, tenant, id string) (Operation, error) {
 	if !ValidID(id) {
-		return Operation{}, auth.ErrNotFound
+		return Operation{}, store.ErrNotFound
 	}
 	return one(ctx, db, "SELECT "+columns+" FROM operations WHERE tenant = $1 AND id = $2", tenant, id)
 }

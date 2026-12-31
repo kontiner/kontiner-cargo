@@ -1,0 +1,148 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-cargo/internal/application"
+	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/input"
+)
+
+func (s *Server) applicationRoutes() {
+	const (
+		all         = "/v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications"
+		one         = all + "/{application}"
+		deployments = one + "/deployments"
+	)
+	s.handle("GET "+all, auth.ReadStatus, s.listApplications)
+	s.change("POST "+all, auth.ManageProjects, "application.create", createApplication)
+	s.handle("GET "+one, auth.ReadStatus, s.getApplication)
+	s.change("PATCH "+one, auth.SetLimits, "application.update", updateApplication)
+	s.change("DELETE "+one, auth.ManageProjects, "application.delete", s.deleteApplication)
+	s.handle("GET "+one+"/status", auth.ReadStatus, s.getApplicationStatus)
+
+	s.handle("GET "+deployments, auth.ReadStatus, s.listDeployments)
+	s.change("POST "+deployments, auth.Deploy, "application.deploy", s.deploy)
+	s.handle("GET "+deployments+"/{deployment}", auth.ReadStatus, s.getDeployment)
+}
+
+// errNoCluster means that the operator has not connected Kontiner.
+var errNoCluster = errors.New("no Kontiner cluster is set")
+
+// unavailable reports whether Kontiner could not answer. What the reason is
+// matters to the operator only.
+func unavailable(err error) bool {
+	var transport *sdk.TransportError
+	var api *sdk.APIError
+	return errors.Is(err, errNoCluster) || errors.As(err, &transport) || errors.As(err, &api)
+}
+
+func environmentOf(r *http.Request) application.Environment {
+	return application.Environment{Tenant: r.PathValue("tenant"), Project: r.PathValue("project"), Name: r.PathValue("environment")}
+}
+
+// targetOf names the application in the path, for the activity log.
+func targetOf(r *http.Request, name string) string {
+	return r.PathValue("project") + "/" + r.PathValue("environment") + "/" + name
+}
+
+func (s *Server) listApplications(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	list, err := application.List(r.Context(), s.db, environmentOf(r))
+	return answerList(w, "applications", list, err)
+}
+
+func createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	in := struct {
+		Name string `json:"name"`
+		application.Settings
+	}{Settings: application.Defaults}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	a, err := application.Create(r.Context(), tx, environmentOf(r), in.Name, in.Settings)
+	return result{status: http.StatusCreated, body: a, target: targetOf(r, a.Name)}, err
+}
+
+func (s *Server) getApplication(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	a, err := application.Get(r.Context(), s.db, environmentOf(r), r.PathValue("application"))
+	return answer(w, a, err)
+}
+
+func updateApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	name := r.PathValue("application")
+	a, err := application.Update(r.Context(), tx, environmentOf(r), name, func(now *application.Settings) error {
+		return readJSON(r, now) // what is not in the body stays
+	})
+	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
+}
+
+func (s *Server) deleteApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	name := r.PathValue("application")
+	op, err := application.Delete(r.Context(), tx, environmentOf(r), name)
+	return result{status: http.StatusAccepted, body: op, target: targetOf(r, name)}, err
+}
+
+func (s *Server) getApplicationStatus(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	if s.cluster == nil {
+		return errNoCluster
+	}
+	status, err := application.GetStatus(r.Context(), s.db, s.cluster, environmentOf(r), r.PathValue("application"))
+	return answer(w, status, err)
+}
+
+func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	var in struct {
+		Image string `json:"image"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	name := r.PathValue("application")
+	d, err := application.Deploy(r.Context(), tx, environmentOf(r), name, in.Image)
+	return result{status: http.StatusAccepted, body: d, target: targetOf(r, name)}, err
+}
+
+func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	limit, err := queryInt(r, "limit", 50, 200)
+	if err != nil {
+		return err
+	}
+	before := r.URL.Query().Get("before")
+	if before != "" && !application.ValidDeploymentID(before) {
+		return input.Error("before must be the ID of a deployment")
+	}
+	list, err := application.Deployments(r.Context(), s.db, environmentOf(r), r.PathValue("application"), before, int(limit)+1)
+	if err != nil {
+		return err
+	}
+	out := struct {
+		Deployments []application.Deployment `json:"deployments"`
+		// Next is the value of before for the next page.
+		Next string `json:"next,omitempty"`
+	}{Deployments: list}
+	if len(list) > int(limit) {
+		out.Deployments = list[:limit]
+		out.Next = out.Deployments[limit-1].ID
+	}
+	if out.Deployments == nil {
+		out.Deployments = []application.Deployment{}
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	d, err := application.GetDeployment(r.Context(), s.db, environmentOf(r), r.PathValue("application"), r.PathValue("deployment"))
+	return answer(w, d, err)
+}

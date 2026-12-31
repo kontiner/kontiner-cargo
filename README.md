@@ -2,7 +2,7 @@
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
 
-**Status: just started, not usable yet.** It keeps tenants, projects, environments, API keys, and an activity log, but does not deploy anything yet. See the [plan](PLAN.md) and the [tasks](TASKS.md).
+**Status: just started, not usable yet.** It deploys images to Kontiner through the API, but not from GitHub yet, and applications get no public address yet. See the [plan](PLAN.md) and the [tasks](TASKS.md).
 
 ## Develop
 
@@ -10,7 +10,7 @@ You need Go (the version in `go.mod`), GNU Make, and Docker. The tests start a P
 
 ```sh
 make check               # format, vet, tests, build: the same as CI
-make contract            # compares the Kontiner of the tests with the real one
+make contract            # deploys to the real master of Kontiner, without containers
 bin/kontiner-cargo       # serves on port 8080
 ```
 

@@ -13,7 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
 // Step is how a step of an operation ended.
@@ -108,7 +108,7 @@ func (w *Worker) work(ctx context.Context) (bool, error) {
 			ORDER BY due_at, seq LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING `+columns, lease, w.lease, w.kinds)
-	if errors.Is(err, auth.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {

@@ -1,0 +1,282 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/savana-id/kontiner-cargo/internal/tenant"
+)
+
+var update = flag.Bool("update", false, "write testdata")
+
+func image(c string) string { return "registry.example.com/shop/web@sha256:" + strings.Repeat(c, 64) }
+
+// scripts/contract.sh sends such a manifest to the real Kontiner.
+func TestManifest(t *testing.T) {
+	got, err := manifest(Application{Name: "shop", Settings: Defaults, box: "cargo-shop-abc"}, image("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = "testdata/manifest.yaml"
+	if *update {
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("got\n%s\nwant\n%s\nIf this is right, run go test ./internal/application -run TestManifest -update", got, want)
+	}
+}
+
+type fixture struct {
+	*testing.T
+	db   *pgxpool.Pool
+	fake *kontinertest.Fake
+	env  Environment
+}
+
+// setup makes the application web and starts a worker.
+func setup(t *testing.T) fixture {
+	t.Parallel()
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	db, err := database.Open(ctx, dbtest.URL(t), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	f := fixture{t, db, kontinertest.New(), Environment{"acme", "shop", "production"}}
+	f.do(func(tx pgx.Tx) error {
+		_, err1 := tenant.Create(ctx, tx, "acme", "")
+		_, err2 := tenant.CreateProject(ctx, tx, "acme", "shop", "")
+		_, err3 := tenant.CreateEnvironment(ctx, tx, "acme", "shop", "production")
+		_, err4 := Create(ctx, tx, f.env, "web", Defaults)
+		return errors.Join(err1, err2, err3, err4)
+	})
+	work, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		operation.NewWorker(db, log, handlers(db, f.fake, 10*time.Millisecond)).Run(work)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return f
+}
+
+func (f fixture) do(change func(pgx.Tx) error) {
+	f.Helper()
+	if err := pgx.BeginFunc(context.Background(), f.db, change); err != nil {
+		f.Fatal(err)
+	}
+}
+
+func (f fixture) deploy(image string) (d Deployment) {
+	f.Helper()
+	f.do(func(tx pgx.Tx) (err error) {
+		d, err = Deploy(context.Background(), tx, f.env, "web", image)
+		return err
+	})
+	return d
+}
+
+func (f fixture) eventually(what string, ok func() bool) {
+	f.Helper()
+	for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			f.Fatalf("timeout: %s", what)
+		}
+	}
+}
+
+func (f fixture) wait(d Deployment, state operation.State) Deployment {
+	f.Helper()
+	var now Deployment
+	f.eventually("deployment is "+string(state), func() bool {
+		var err error
+		if now, err = GetDeployment(context.Background(), f.db, f.env, "web", d.ID); err != nil {
+			f.Fatal(err)
+		}
+		if now.FinishedAt != nil && now.State != state {
+			f.Fatalf("got %+v, want %s", now, state)
+		}
+		return now.State == state
+	})
+	return now
+}
+
+func (f fixture) app() Application {
+	f.Helper()
+	a, err := Get(context.Background(), f.db, f.env, "web")
+	if err != nil {
+		f.Fatal(err)
+	}
+	return a
+}
+
+// kontinerOperation waits until a deployment has reached Kontiner.
+func (f fixture) kontinerOperation(d Deployment) (id string) {
+	f.Helper()
+	f.eventually("Kontiner has the deployment", func() bool {
+		return f.db.QueryRow(context.Background(), "SELECT progress->>'operation' FROM operations WHERE id = $1 AND progress IS NOT NULL",
+			d.Operation).Scan(&id) == nil
+	})
+	return id
+}
+
+func TestDeploy(t *testing.T) {
+	f := setup(t)
+	if a := f.app(); a.Current != nil {
+		t.Errorf("before: %+v", a.Current)
+	}
+	first := f.deploy(image("a"))
+	f.wait(first, operation.Succeeded)
+	box := f.app().box
+	if m := f.fake.Manifest(box); !strings.Contains(m, image("a")) {
+		t.Errorf("manifest:\n%s", m)
+	}
+	second := f.deploy(image("b"))
+	f.wait(second, operation.Succeeded)
+	if a := f.app(); a.Current == nil || a.Current.ID != second.ID || !strings.Contains(f.fake.Manifest(box), image("b")) {
+		t.Errorf("after: %+v", a.Current)
+	}
+}
+
+func TestSettingsAreUsedByTheNextDeployment(t *testing.T) {
+	f := setup(t)
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	f.do(func(tx pgx.Tx) error {
+		_, err := Update(context.Background(), tx, f.env, "web", func(s *Settings) error { s.Port, s.Replicas = 3000, 3; return nil })
+		return err
+	})
+	box := f.app().box
+	if m := f.fake.Manifest(box); strings.Contains(m, "3000") {
+		t.Error("they are used at once")
+	}
+	d := f.deploy("") // the same image
+	f.wait(d, operation.Succeeded)
+	if m := f.fake.Manifest(box); d.Image != image("a") || !strings.Contains(m, "targetPort: 3000") || !strings.Contains(m, "replicas: 3") {
+		t.Errorf("image %s, manifest:\n%s", d.Image, m)
+	}
+}
+
+func TestFailedRollout(t *testing.T) {
+	f := setup(t)
+	good := f.deploy(image("a"))
+	f.wait(good, operation.Succeeded)
+	f.fake.Hold()
+	bad := f.deploy(image("b"))
+	op := f.kontinerOperation(bad)
+	f.wait(bad, operation.Running)
+	f.fake.Finish(op, sdk.PhaseFailed, "not ready; restored revision 1")
+	if d := f.wait(bad, operation.Failed); d.Reason != "The rollout failed: not ready; restored revision 1" {
+		t.Errorf("reason %q", d.Reason)
+	}
+	if a := f.app(); a.Current == nil || a.Current.ID != good.ID {
+		t.Errorf("current: %+v", a.Current)
+	}
+}
+
+func TestDeployWhileKontinerIsAway(t *testing.T) {
+	f := setup(t)
+	f.fake.Fail(&sdk.TransportError{Err: errors.New("10.0.0.1: no route")})
+	d := f.deploy(image("a"))
+	f.wait(d, operation.Running)
+	f.fake.Fail(nil)
+	if d = f.wait(d, operation.Succeeded); d.Reason != "" {
+		t.Errorf("reason %q", d.Reason)
+	}
+}
+
+func TestDeployThatKontinerRefuses(t *testing.T) {
+	f := setup(t)
+	f.fake.Fail(&sdk.APIError{Status: http.StatusBadRequest, Code: "invalid", Message: "over the limit", Problems: []string{"memory: needs 1Gi, 512Mi is left"}})
+	d := f.wait(f.deploy(image("a")), operation.Failed)
+	if want := "Kontiner refused it: over the limit; memory: needs 1Gi, 512Mi is left"; d.Reason != want {
+		t.Errorf("got %q, want %q", d.Reason, want)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.fake.Hold()
+	running := f.deploy(image("a"))
+	op := f.kontinerOperation(running)
+	f.do(func(tx pgx.Tx) error { _, err := Delete(ctx, tx, f.env, "web"); return err })
+	if a := f.app(); !a.Deleting {
+		t.Error("not marked")
+	}
+	for what, change := range map[string]func(pgx.Tx) error{
+		"deploy": func(tx pgx.Tx) error { _, err := Deploy(ctx, tx, f.env, "web", image("b")); return err },
+		"delete": func(tx pgx.Tx) error { _, err := Delete(ctx, tx, f.env, "web"); return err },
+		"update": func(tx pgx.Tx) error {
+			_, err := Update(ctx, tx, f.env, "web", func(*Settings) error { return nil })
+			return err
+		},
+	} {
+		if err := pgx.BeginFunc(ctx, f.db, change); !errors.Is(err, ErrDeleting) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if n := len(f.fake.Boxes()); n != 1 {
+		t.Errorf("%d Boxes: the delete did not wait for the deployment", n)
+	}
+	f.fake.Finish(op, sdk.PhaseSucceeded, "")
+	f.eventually("the Box is gone", func() bool { return len(f.fake.Boxes()) == 0 })
+	if a := f.app(); !a.Deleting {
+		t.Error("forgotten before Kontiner is done")
+	}
+	var del string
+	f.eventually("the delete has reached Kontiner", func() bool {
+		return f.db.QueryRow(ctx, "SELECT progress->>'operation' FROM operations WHERE kind = 'application.delete' AND progress IS NOT NULL").Scan(&del) == nil
+	})
+	f.fake.Finish(del, sdk.PhaseSucceeded, "")
+	f.eventually("the application is gone", func() bool {
+		_, err := Get(ctx, f.db, f.env, "web")
+		return errors.Is(err, store.ErrNotFound)
+	})
+	// Nothing is left that keeps the environment or the tenant.
+	f.eventually("the tenant can be deleted", func() bool {
+		return pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
+			return errors.Join(tenant.DeleteEnvironment(ctx, tx, "acme", "shop", "production"),
+				tenant.DeleteProject(ctx, tx, "acme", "shop"), tenant.Delete(ctx, tx, "acme"))
+		}) == nil
+	})
+}
+
+func TestDeleteBeforeTheFirstDeployment(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	old := f.app().box
+	f.do(func(tx pgx.Tx) error { _, err := Delete(ctx, tx, f.env, "web"); return err })
+	f.eventually("the application is gone", func() bool {
+		_, err := Get(ctx, f.db, f.env, "web")
+		return errors.Is(err, store.ErrNotFound)
+	})
+	// The name can be used again, and gets another Box.
+	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.env, "web", Defaults); return err })
+	if f.app().box == old {
+		t.Error("the same Box")
+	}
+}
