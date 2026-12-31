@@ -55,7 +55,7 @@ func (r *Registry) Login(ctx context.Context, token string) (Login, error) {
 		return Login{}, err
 	}
 
-	if err := r.makeProject(ctx, Project(tenant)); err != nil {
+	if err := r.makeProject(ctx, tenant); err != nil {
 		return Login{}, err
 	}
 	if err := r.checkQuota(ctx, Project(tenant)); err != nil {
@@ -130,7 +130,8 @@ func (r *Registry) Clean(ctx context.Context) error {
 	return errors.Join(err, err2)
 }
 
-// Run cleans, and replaces the accounts to pull, every 30 seconds until ctx ends.
+// Run cleans, replaces the accounts to pull, and deletes old images, every 30
+// seconds until ctx ends.
 func (r *Registry) Run(ctx context.Context) {
 	for {
 		if err := r.Clean(ctx); err != nil && ctx.Err() == nil {
@@ -138,6 +139,9 @@ func (r *Registry) Run(ctx context.Context) {
 		}
 		if err := r.RotatePulls(ctx); err != nil && ctx.Err() == nil {
 			r.log.Warn("cannot replace or delete accounts to pull", "error", err)
+		}
+		if err := r.CleanImages(ctx); err != nil && ctx.Err() == nil {
+			r.log.Warn("cannot delete old images", "error", err)
 		}
 		select {
 		case <-ctx.Done():

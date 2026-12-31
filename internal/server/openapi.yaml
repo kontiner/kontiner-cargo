@@ -1971,7 +1971,7 @@ components:
           description: The page on GitHub with the log
         image:
           type: string
-          description: The image that it pushed
+          description: The image that it pushed. The registry keeps those of the last five builds, and those that `rollbacks` has. Older ones are deleted after a day.
         createdAt:
           type: string
           format: date-time

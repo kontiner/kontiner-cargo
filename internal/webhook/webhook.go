@@ -128,7 +128,11 @@ func (s *Sender) Run(ctx context.Context) {
 func (s *Sender) next(ctx context.Context) (bool, error) {
 	lease := rand.Text()
 	var e event
-	err := s.db.QueryRow(ctx, `UPDATE webhooks SET lease = $1, leased_until = now() + $2
+	// Not cancelled when the program stops: PostgreSQL can finish a statement
+	// that is cancelled, and then the event would wait for the end of the lease.
+	claim, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	err := s.db.QueryRow(claim, `UPDATE webhooks SET lease = $1, leased_until = now() + $2
 		WHERE id = (
 			SELECT id FROM webhooks WHERE due_at <= now() AND (leased_until IS NULL OR leased_until < now())
 			ORDER BY due_at LIMIT 1

@@ -106,7 +106,11 @@ func (w *Worker) Run(ctx context.Context) {
 // work does one step that is due, if there is one.
 func (w *Worker) work(ctx context.Context) (bool, error) {
 	lease := rand.Text()
-	op, err := one(ctx, w.db, `UPDATE operations SET state = 'running', started_at = coalesce(started_at, now()),
+	// Not cancelled when the program stops: PostgreSQL can finish a statement
+	// that is cancelled, and then the operation would wait for the end of the lease.
+	claim, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	op, err := one(claim, w.db, `UPDATE operations SET state = 'running', started_at = coalesce(started_at, now()),
 			lease = $1, leased_until = now() + $2
 		WHERE id = (
 			SELECT id FROM operations o

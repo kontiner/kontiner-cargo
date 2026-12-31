@@ -46,9 +46,20 @@ func (r *Registry) PreparePull(ctx context.Context, box string) error {
 func (r *Registry) newPull(ctx context.Context, box, lock string) (made bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	// Before the transaction, because this must stay if that fails.
+	var tenant string
+	err = r.db.QueryRow(ctx, "SELECT tenant FROM applications WHERE box = $2 AND "+due, pullRotate, box).Scan(&tenant)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := r.makeProject(ctx, tenant); err != nil {
+		return false, err
+	}
 	var failed error
 	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		var tenant string
 		// First the lock, then the question: a statement that waited for the
 		// lock does not see the account that was made meanwhile.
 		if _, err := tx.Exec(ctx, "SELECT FROM applications WHERE box = $1 "+lock, box); err != nil {
@@ -59,9 +70,6 @@ func (r *Registry) newPull(ctx context.Context, box, lock string) (made bool, er
 			return nil // it is not due, or another replica does it
 		}
 		if err != nil {
-			return err
-		}
-		if err := r.makeProject(ctx, Project(tenant)); err != nil {
 			return err
 		}
 		bot, err := r.makeRobot(ctx, Project(tenant), "pull-"+strings.ToLower(rand.Text()), "Kontiner Cargo: pulls for "+box, pullDays, "pull")
