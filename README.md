@@ -151,3 +151,7 @@ This was not tried with a real Harbor yet, only with a copy that has the rules o
 - If a webhook of GitHub does not arrive, GitHub is asked after 10 minutes how the build goes.
 
 The steps were run with a Dockerfile and with Railpack (a small Node.js application), and a registry on one computer. They were not run on GitHub yet.
+
+## License
+
+Kontiner Cargo is licensed under the [Apache License, Version 2.0](LICENSE).
