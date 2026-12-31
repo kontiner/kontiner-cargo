@@ -6,15 +6,20 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/savana-id/kontiner-cargo/internal/activity"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 )
 
 // handler answers a request that key may make.
 type handler func(w http.ResponseWriter, r *http.Request, key auth.Key) error
 
-// handle adds a route that needs a key whose role allows the action. All
-// routes under /v1 are added with it. In a path with {tenant}, the tenant
+// handle adds a route that reads. It needs a key whose role allows the action. All
+// routes under /v1 are added with it or with change. In a path with {tenant}, the tenant
 // exists and the key may act for it when h is called.
 func (s *Server) handle(pattern string, action auth.Action, h handler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +30,53 @@ func (s *Server) handle(pattern string, action auth.Action, h handler) {
 		if err != nil {
 			s.fail(w, err)
 		}
+	})
+}
+
+// userHeader names the user of the website for whom a request is made.
+const userHeader = "Kontiner-Cargo-User"
+
+// result is the answer to a request that changed something.
+type result struct {
+	status int
+	body   any    // none if nil
+	target string // what was changed, for the activity log
+}
+
+// changer makes a change in tx, and only there.
+type changer func(r *http.Request, key auth.Key, tx pgx.Tx) (result, error)
+
+// change adds a route that changes something. The change is written to the
+// activity log as event, in the same transaction, and the client is told only
+// after both are stored.
+func (s *Server) change(pattern string, action auth.Action, event string, h changer) {
+	s.handle(pattern, action, func(w http.ResponseWriter, r *http.Request, key auth.Key) error {
+		user := r.Header.Get(userHeader)
+		if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
+			return auth.InputError(userHeader + " must have at most 200 characters, in UTF-8")
+		}
+		var res result
+		err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			if res, err = h(r, key, tx); err != nil {
+				return err
+			}
+			return activity.Record(r.Context(), tx, activity.Entry{
+				Tenant: r.PathValue("tenant"), Action: event, Target: res.target, User: user,
+				Key:       &activity.Key{ID: key.ID, Role: key.Role, Name: key.Name},
+				RequestID: w.Header().Get(requestIDHeader),
+			})
+		})
+		if err != nil {
+			return err
+		}
+		// An answer can hold a secret that is shown once.
+		w.Header().Set("Cache-Control", "no-store")
+		if res.body == nil {
+			w.WriteHeader(res.status)
+			return nil
+		}
+		writeJSON(w, res.status, res.body)
+		return nil
 	})
 }
 
@@ -82,8 +134,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 // readJSON reads the body into v. It refuses fields that v does not have, so
 // that a typo is not ignored.
-func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+func readJSON(r *http.Request, v any) error {
+	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return auth.InputError("the body is not valid: " + err.Error())

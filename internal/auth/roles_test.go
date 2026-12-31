@@ -11,6 +11,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		ManageTenants:  {true, false, false, false},
 		ManageKeys:     {true, true, false, false},
 		ManageProjects: {true, true, false, false},
+		ReadActivity:   {true, true, false, false},
 		SetLimits:      {true, true, false, false},
 		Deploy:         {true, true, true, false},
 		EditVariables:  {true, true, true, false},

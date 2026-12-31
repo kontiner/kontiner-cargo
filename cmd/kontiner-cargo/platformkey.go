@@ -8,6 +8,10 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/savana-id/kontiner-cargo/internal/activity"
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 )
 
@@ -19,7 +23,7 @@ var errUsage = errors.New(`usage:
 
 // platformKey manages the platform keys. The API cannot: whoever has such a
 // key controls every tenant, so making one needs access to the program.
-func platformKey(ctx context.Context, keys *auth.Keys, args []string, out, info io.Writer) error {
+func platformKey(ctx context.Context, db *pgxpool.Pool, args []string, out, info io.Writer) error {
 	switch {
 	case (len(args) == 2 || len(args) == 3) && args[0] == "create":
 		var expiresAt *time.Time
@@ -31,7 +35,14 @@ func platformKey(ctx context.Context, keys *auth.Keys, args []string, out, info 
 			t := time.Now().Add(ttl)
 			expiresAt = &t
 		}
-		key, secret, err := keys.Create(ctx, "", auth.Platform, args[1], expiresAt)
+		var key auth.Key
+		var secret string
+		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) (err error) {
+			if key, secret, err = auth.NewKeys(tx).Create(ctx, "", auth.Platform, args[1], expiresAt); err != nil {
+				return err
+			}
+			return activity.Record(ctx, tx, activity.Entry{Action: "key.create", Target: key.ID})
+		})
 		if err != nil {
 			return err
 		}
@@ -39,7 +50,7 @@ func platformKey(ctx context.Context, keys *auth.Keys, args []string, out, info 
 		_, err = fmt.Fprintln(out, secret)
 		return err
 	case len(args) == 1 && args[0] == "list":
-		all, err := keys.List(ctx, "")
+		all, err := auth.NewKeys(db).List(ctx, "")
 		if err != nil {
 			return err
 		}
@@ -59,7 +70,13 @@ func platformKey(ctx context.Context, keys *auth.Keys, args []string, out, info 
 		}
 		return w.Flush()
 	case len(args) == 2 && args[0] == "revoke":
-		if err := keys.Revoke(ctx, "", args[1]); err != nil {
+		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+			if err := auth.NewKeys(tx).Revoke(ctx, "", args[1]); err != nil {
+				return err
+			}
+			return activity.Record(ctx, tx, activity.Entry{Action: "key.revoke", Target: args[1]})
+		})
+		if err != nil {
 			return fmt.Errorf("platform key %s: %w", args[1], err)
 		}
 		return nil

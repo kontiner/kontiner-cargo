@@ -39,7 +39,7 @@ func newAPI(t *testing.T) *api {
 	}
 	keys := auth.NewKeys(db)
 	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}}
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db.Ping, keys)
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

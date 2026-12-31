@@ -13,7 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/savana-id/kontiner-cargo/internal/database"
 )
 
 // prefix makes a key easy to recognize, for people and for secret scanners.
@@ -42,10 +43,10 @@ type Key struct {
 }
 
 // Keys stores the API keys.
-type Keys struct{ db *pgxpool.Pool }
+type Keys struct{ db database.DB }
 
 // NewKeys returns the keys in db.
-func NewKeys(db *pgxpool.Pool) *Keys { return &Keys{db} }
+func NewKeys(db database.DB) *Keys { return &Keys{db} }
 
 const columns = "id, coalesce(tenant, ''), role, name, created_at, expires_at, revoked_at"
 

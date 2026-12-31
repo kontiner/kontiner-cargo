@@ -2,7 +2,7 @@
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
 
-**Status: just started, not usable yet.** Only the server, its database, and API keys are built. See the [plan](PLAN.md) and the [tasks](TASKS.md).
+**Status: just started, not usable yet.** Only the server, its database, API keys, and the activity log are built. See the [plan](PLAN.md) and the [tasks](TASKS.md).
 
 ## Develop
 
@@ -30,3 +30,7 @@ curl -H "Authorization: Bearer $KEY" localhost:8080/v1/tenants/acme/keys
 ```
 
 Whoever has a platform key controls every tenant, so only this command makes one, and the API cannot. Keys of a tenant are made through the API, with the role `owner`, `developer`, or `viewer`. [One table](internal/auth/roles.go) says what each role may do.
+
+### Activity log
+
+Every change is stored with the key that made it, in the same transaction. A website can send the name of its user in the header `Kontiner-Cargo-User`. That name is not verified. Read the log at `/v1/tenants/{tenant}/activity`, or at `/v1/activity` with a platform key.

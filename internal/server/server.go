@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 )
 
@@ -21,14 +23,15 @@ const requestIDHeader = "X-Request-Id"
 type Server struct {
 	log      *slog.Logger
 	mux      *http.ServeMux
+	db       *pgxpool.Pool
 	keys     *auth.Keys
 	stopping atomic.Bool
 }
 
-// New returns a server with all routes. It takes requests while ready returns
-// no error, such as when the database answers.
-func New(log *slog.Logger, ready func(context.Context) error, keys *auth.Keys) *Server {
-	s := &Server{log: log, keys: keys, mux: http.NewServeMux()}
+// New returns a server with all routes. It takes requests while the
+// database answers.
+func New(log *slog.Logger, db *pgxpool.Pool) *Server {
+	s := &Server{log: log, db: db, keys: auth.NewKeys(db), mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -39,7 +42,7 @@ func New(log *slog.Logger, ready func(context.Context) error, keys *auth.Keys) *
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := ready(ctx); err != nil {
+		if err := s.db.Ping(ctx); err != nil {
 			s.log.Warn("not ready", "error", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
 			return
@@ -47,6 +50,7 @@ func New(log *slog.Logger, ready func(context.Context) error, keys *auth.Keys) *
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.keyRoutes()
+	s.activityRoutes()
 	return s
 }
 
