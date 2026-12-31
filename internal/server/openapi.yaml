@@ -72,7 +72,7 @@ paths:
       operationId: createTenant
       tags: [Tenants]
       summary: Make a tenant
-      description: The name cannot change, and stays taken after the tenant is deleted. `default` is not allowed, nor is `--` in it. If somebody else uses a tenant with this name in the cluster, the answer is `already_exists`.
+      description: The name cannot change, and stays taken after the tenant is deleted. `default` is not allowed, nor is `--` in it. The tenant is made in the cluster too. If the cluster already has one with this name, the answer is `exists_in_cluster`, because it may belong to somebody else.
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"
@@ -82,7 +82,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/NewNamed"
+              $ref: "#/components/schemas/NewTenant"
       responses:
         "201":
           description: The tenant
@@ -161,6 +161,57 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeletedTenant"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/cluster:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: getTenantConnection
+      tags: [Tenants]
+      summary: See whether a tenant is connected to the cluster
+      x-roles: [platform]
+      responses:
+        "200":
+          description: The connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: connectTenant
+      tags: [Tenants]
+      summary: Connect a tenant to the cluster
+      description: |
+        A new tenant is connected when it is made. This is for one from before that, or after Kontiner Cargo got another
+        cluster. Until then, everything that needs the cluster is answered with `not_connected`.
+
+        The tenant is made in the cluster. If the cluster already has one with this name, the answer is `exists_in_cluster`.
+        To connect a tenant again changes nothing.
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                useExisting:
+                  $ref: "#/components/schemas/UseExisting"
+      responses:
+        "200":
+          description: The connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
         default:
           $ref: "#/components/responses/Error"
 
@@ -1623,6 +1674,8 @@ components:
                       - `idempotency_key_reused` (409): the `Idempotency-Key` was used for another request
                       - `already_done` (409): the request was carried out before, and its answer held a secret that cannot be shown again
                       - `being_deleted` (409): the application or database is being deleted
+                      - `exists_in_cluster` (409): the cluster already has a tenant with this name, which may belong to somebody else
+                      - `not_connected` (409): the platform has not connected this tenant to the cluster yet
                       - `kontiner_unavailable` (503): the cluster cannot be reached now
                       - `no_log_history` (501): the operator keeps no older logs
                       - `log_history_unavailable` (503): older logs cannot be read now
@@ -1698,6 +1751,38 @@ components:
         createdAt:
           type: string
           format: date-time
+    UseExisting:
+      type: boolean
+      default: false
+      description: |
+        Use the tenant that the cluster already has with this name. Whoever uses this tenant then controls everything that is
+        in it, so be sure that it belongs to the same customer. Its quota stays.
+    Connection:
+      type: object
+      required: [connected, existing, cluster]
+      properties:
+        connected:
+          type: boolean
+        existing:
+          type: boolean
+          description: Whether the tenant was in the cluster before, and `useExisting` was sent
+        connectedAt:
+          type: string
+          format: date-time
+        cluster:
+          type: string
+          description: Tells the cluster in use from others. It is the fingerprint of its CA.
+    NewTenant:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        displayName:
+          $ref: "#/components/schemas/DisplayName"
+        useExisting:
+          $ref: "#/components/schemas/UseExisting"
     NewNamed:
       type: object
       required: [name]

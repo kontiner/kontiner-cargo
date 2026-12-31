@@ -17,6 +17,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/registry"
@@ -54,7 +55,7 @@ func run() error {
 		return platformKey(ctx, db, args[1:], os.Stdout, os.Stderr)
 	}
 
-	var cluster kontiner.Cluster
+	var cluster *link.Cluster
 	if cfg.KontinerURL == "" {
 		log.Warn("no Kontiner cluster is set, so nothing can be deployed")
 	} else {
@@ -62,7 +63,18 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		cluster = kontiner.New(client)
+		id, err := kontiner.ID(cfg.KontinerCerts)
+		if err != nil {
+			return err
+		}
+		cluster = link.New(kontiner.New(client, id))
+		missing, err := cluster.Unconnected(ctx, db)
+		if err != nil {
+			return err
+		}
+		if len(missing) > 0 {
+			log.Warn("these tenants cannot be used before a platform key connects them to the cluster", "tenants", missing, "cluster", id)
+		}
 	}
 
 	var history *logs.History

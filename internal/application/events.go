@@ -12,7 +12,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
@@ -74,7 +74,7 @@ const (
 
 // WatchVolumes looks every minute for volumes that are almost full, until ctx
 // ends.
-func WatchVolumes(ctx context.Context, db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster) {
+func WatchVolumes(ctx context.Context, db *pgxpool.Pool, log *slog.Logger, cluster *link.Cluster) {
 	for {
 		if err := CheckVolumes(ctx, db, cluster); err != nil && ctx.Err() == nil {
 			log.Warn("cannot check how full the volumes are", "error", err)
@@ -89,7 +89,7 @@ func WatchVolumes(ctx context.Context, db *pgxpool.Pool, log *slog.Logger, clust
 
 // CheckVolumes records an event for each volume that became almost full since
 // the last time. Several replicas can do this at once.
-func CheckVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster) error {
+func CheckVolumes(ctx context.Context, db *pgxpool.Pool, cluster *link.Cluster) error {
 	rows, err := db.Query(ctx, "SELECT DISTINCT tenant FROM databases")
 	if err != nil {
 		return err
@@ -100,7 +100,8 @@ func CheckVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluste
 	}
 	var errs []error
 	for _, name := range tenants {
-		if err := checkVolumes(ctx, db, cluster, name); err != nil {
+		// The platform still has to connect some. The start of the program logs them.
+		if err := checkVolumes(ctx, db, cluster, name); err != nil && !errors.Is(err, link.ErrNotConnected) {
 			errs = append(errs, fmt.Errorf("tenant %s: %w", name, err))
 			// The others would only wait for it too.
 			if transport := (*sdk.TransportError)(nil); errors.As(err, &transport) {
@@ -111,10 +112,10 @@ func CheckVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluste
 	return errors.Join(errs...)
 }
 
-func checkVolumes(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster, name string) error {
+func checkVolumes(ctx context.Context, db *pgxpool.Pool, cluster *link.Cluster, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	tenant, err := cluster.Tenant(name)
+	tenant, err := cluster.Tenant(ctx, db, name)
 	if err != nil {
 		return err
 	}

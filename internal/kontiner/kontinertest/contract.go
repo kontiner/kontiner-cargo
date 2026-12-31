@@ -32,7 +32,7 @@ func Contract(t *testing.T, cluster kontiner.Cluster, name, image string) {
 			t.Errorf("tenant %q: %v", name, err)
 		}
 	}
-	c := tenant("red")             // not made before the first Secret
+	c := tenant("red")
 	run := sdk.NewIdempotencyKey() // so that the keys are new on a real cluster
 	manifest := func(replicas string) []byte {
 		return []byte(strings.NewReplacer("NAME", name, "IMAGE", image, "REPLICAS", replicas).Replace(`apiVersion: kontiner.io/v1alpha1
@@ -82,7 +82,16 @@ spec:
 		}
 	}
 
-	_, err := c.GetBox(ctx, name)
+	_, err := c.Apply(ctx, manifest("1"), sdk.ApplyOptions{})
+	wantErr("apply in a missing tenant", err, sdk.ErrNotFound)
+	_, err = c.PutSecret(ctx, name, "a", sdk.SecretUpdate{Values: map[string][]byte{"KEY": []byte("x")}})
+	wantErr("Secret in a missing tenant", err, sdk.ErrNotFound)
+	if err := cluster.CreateTenant(ctx, "red"); err != nil {
+		t.Fatal(err)
+	}
+	wantErr("make an empty tenant again", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantExists)
+
+	_, err = c.GetBox(ctx, name)
 	wantErr("get a missing Box", err, sdk.ErrNotFound)
 	_, err = c.DeleteBox(ctx, name, sdk.ActionOptions{IdempotencyKey: run + "missing"})
 	wantErr("delete a missing Box", err, sdk.ErrNotFound)
@@ -94,10 +103,10 @@ spec:
 	wantErr("apply nonsense", err, sdk.ErrInvalid)
 
 	if list, err := c.ListVolumes(ctx); err != nil || len(list) != 0 {
-		t.Fatalf("volumes of a missing tenant: %+v, %v", list, err)
+		t.Fatalf("volumes of an empty tenant: %+v, %v", list, err)
 	}
 	if list, err := c.ListSecrets(ctx, name); err != nil || len(list) != 0 {
-		t.Fatalf("Secrets of a missing tenant: %+v, %v", list, err)
+		t.Fatalf("Secrets of a missing Box: %+v, %v", list, err)
 	}
 	if err := c.DeleteSecret(ctx, name, "a"); err != nil {
 		t.Fatal(err)
@@ -141,11 +150,9 @@ spec:
 	}
 
 	// Another tenant has nothing of it, and can use the same names.
-	wantErr("make a tenant that is in use", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantInUse)
-	for range 2 {
-		if err := cluster.CreateTenant(ctx, "blue"); err != nil {
-			t.Fatal(err)
-		}
+	wantErr("make a tenant that is in use", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantExists)
+	if err := cluster.CreateTenant(ctx, "blue"); err != nil {
+		t.Fatal(err)
 	}
 	blue := tenant("blue")
 	_, err = blue.GetBox(ctx, name)

@@ -17,6 +17,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
 
@@ -111,12 +112,12 @@ func BuildVariables(ctx context.Context, db database.DB, box string) ([]BuildVar
 // A secret value goes to Kontiner before the end of the transaction, always as
 // a new Secret. So nothing that runs changes, a rollout that fails goes back to
 // the old value, and if the transaction fails the Secret is just not used.
-func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e Environment, name string, set []SetVariable, remove []string) ([]Variable, *Deployment, error) {
+func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name string, set []SetVariable, remove []string) ([]Variable, *Deployment, error) {
 	a, err := forChange(ctx, tx, e, name)
 	if err != nil {
 		return nil, nil, err
 	}
-	tenant, err := cluster.Tenant(e.Tenant)
+	tenant, err := cluster.Tenant(ctx, tx, e.Tenant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -272,7 +273,7 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) (c
 // clean deletes the Secrets of a Box that nothing uses any more, after a
 // deployment succeeded: old values, and those of requests that failed.
 func (h handler) clean(ctx context.Context, tenantName, deployment string) error {
-	tenant, err := h.cluster.Tenant(tenantName)
+	tenant, err := h.cluster.Tenant(ctx, h.db, tenantName)
 	if err != nil {
 		return err
 	}

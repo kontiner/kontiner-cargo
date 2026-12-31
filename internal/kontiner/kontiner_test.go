@@ -5,10 +5,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -96,6 +98,10 @@ func TestConnect(t *testing.T) {
 	}
 	if _, err := c.GetBox(context.Background(), "shop"); err != nil || client != "before" || agent != "kontiner-cargo" {
 		t.Errorf("client %q, agent %q, error %v", client, agent, err)
+	}
+
+	if id, err := ID(dir); err != nil || id != fmt.Sprintf("sha256:%x", sha256.Sum256(ca.cert.Raw)) {
+		t.Errorf("ID %s, %v", id, err)
 	}
 
 	_, cert, key = ca.issue(t, "renewed")

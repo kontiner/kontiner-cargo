@@ -13,6 +13,7 @@ import (
 	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 )
 
 const (
@@ -55,11 +56,11 @@ func (r *Registry) newPull(ctx context.Context, box, lock string) (made bool, er
 	if err != nil {
 		return false, err
 	}
-	if err := r.makeProject(ctx, tenant); err != nil {
+	inKontiner, err := r.cluster.Tenant(ctx, r.db, tenant)
+	if err != nil {
 		return false, err
 	}
-	inKontiner, err := r.cluster.Tenant(tenant)
-	if err != nil {
+	if err := r.makeProject(ctx, tenant); err != nil {
 		return false, err
 	}
 	var failed error
@@ -115,7 +116,7 @@ func (r *Registry) RotatePulls(ctx context.Context) error {
 		}
 		for _, box := range boxes {
 			made, err := r.newPull(ctx, box, "FOR NO KEY UPDATE SKIP LOCKED")
-			if err != nil {
+			if err != nil && !errors.Is(err, link.ErrNotConnected) {
 				errs = append(errs, fmt.Errorf("%s: %w", box, err))
 			}
 			if made {

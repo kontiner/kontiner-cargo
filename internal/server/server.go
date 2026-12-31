@@ -16,7 +16,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/registry"
 )
@@ -28,7 +28,7 @@ type Server struct {
 	log      *slog.Logger
 	mux      *http.ServeMux
 	db       *pgxpool.Pool
-	cluster  kontiner.Cluster
+	cluster  *link.Cluster
 	github   *github.App
 	registry *registry.Registry
 	keys     *auth.Keys
@@ -45,7 +45,7 @@ type Server struct {
 // database answers. Without a cluster it is nil, and nothing can be deployed.
 // Without a Loki, history is nil, and without a GitHub App or a registry,
 // app or images is.
-func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *logs.History, app *github.App, images *registry.Registry) *Server {
+func New(log *slog.Logger, db *pgxpool.Pool, cluster *link.Cluster, history *logs.History, app *github.App, images *registry.Registry) *Server {
 	s := &Server{log: log, db: db, cluster: cluster, github: app, registry: images, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{},
 		stop: make(chan struct{}), history: history, logPoll: 2 * time.Second}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

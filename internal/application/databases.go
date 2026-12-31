@@ -14,7 +14,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
@@ -108,7 +108,7 @@ func GetDatabase(ctx context.Context, db database.DB, e Environment, name string
 // CreateDatabase starts to make a database for an application of the same
 // environment. Once it is ready the application gets the connection string,
 // and is deployed again if it was deployed before.
-func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e Environment, name, application, variable string, s DatabaseSettings) (Database, error) {
+func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name, application, variable string, s DatabaseSettings) (Database, error) {
 	if !e.valid() {
 		return Database{}, store.ErrNotFound
 	}
@@ -161,7 +161,7 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e 
 		return Database{}, store.Inserted(err)
 	}
 	// Last, so that hardly anything can fail after it.
-	tenant, err := cluster.Tenant(e.Tenant)
+	tenant, err := cluster.Tenant(ctx, tx, e.Tenant)
 	if err != nil {
 		return Database{}, err
 	}

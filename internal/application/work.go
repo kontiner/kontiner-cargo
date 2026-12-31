@@ -13,7 +13,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/link"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 )
 
@@ -49,20 +49,33 @@ const pause = 2 * time.Second
 // Handlers does the work of applications. preparePull is called with the Box of
 // an application before each rollout, so that it can pull its image. It is nil
 // without a registry.
-func Handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, preparePull func(context.Context, string) error) map[string]operation.Handler {
+func Handlers(db *pgxpool.Pool, log *slog.Logger, cluster *link.Cluster, preparePull func(context.Context, string) error) map[string]operation.Handler {
 	return handlers(db, log, cluster, preparePull, pause)
 }
 
-func handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, preparePull func(context.Context, string) error, pause time.Duration) map[string]operation.Handler {
+func handlers(db *pgxpool.Pool, log *slog.Logger, cluster *link.Cluster, preparePull func(context.Context, string) error, pause time.Duration) map[string]operation.Handler {
 	h := handler{db, log, cluster, preparePull, pause}
 	return map[string]operation.Handler{
-		deployKind: h.deploy, deleteKind: h.delete, databaseKind: h.applyDatabase, databaseDeleteKind: h.deleteDatabase}
+		deployKind: connected(h.deploy), deleteKind: h.delete, databaseKind: connected(h.applyDatabase), databaseDeleteKind: h.deleteDatabase}
+}
+
+// connected ends an operation that began when the tenant was connected, such as
+// to another cluster. A delete is tried again instead, so that nothing is
+// forgotten that still runs.
+func connected(run operation.Handler) operation.Handler {
+	return func(ctx context.Context, op operation.Operation) (operation.Step, error) {
+		step, err := run(ctx, op)
+		if errors.Is(err, link.ErrNotConnected) {
+			return operation.Fail("The platform has not connected this tenant to the cluster. Try again after that."), nil
+		}
+		return step, err
+	}
 }
 
 type handler struct {
 	db          *pgxpool.Pool
 	log         *slog.Logger
-	cluster     kontiner.Cluster
+	cluster     *link.Cluster
 	preparePull func(context.Context, string) error
 	pause       time.Duration
 }
@@ -105,7 +118,7 @@ func (h handler) applyDatabase(ctx context.Context, op operation.Operation) (ope
 // others. After it succeeded it calls then, which can be called again.
 func (h handler) apply(ctx context.Context, op operation.Operation, manifest string, then func() error) (operation.Step, error) {
 	if op.Progress == nil {
-		tenant, err := h.cluster.Tenant(op.Tenant)
+		tenant, err := h.cluster.Tenant(ctx, h.db, op.Tenant)
 		if err != nil {
 			return operation.Step{}, err
 		}
@@ -157,7 +170,7 @@ func (h handler) deleteBox(ctx context.Context, op operation.Operation, forget f
 	if err := json.Unmarshal(op.Input, &in); err != nil {
 		return operation.Step{}, err
 	}
-	tenant, err := h.cluster.Tenant(op.Tenant)
+	tenant, err := h.cluster.Tenant(ctx, h.db, op.Tenant)
 	if err != nil {
 		return operation.Step{}, err
 	}
@@ -194,7 +207,7 @@ func (h handler) look(ctx context.Context, op operation.Operation) (*sdk.Result,
 	if err := json.Unmarshal(op.Progress, &p); err != nil {
 		return nil, err
 	}
-	tenant, err := h.cluster.Tenant(op.Tenant)
+	tenant, err := h.cluster.Tenant(ctx, h.db, op.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -228,13 +241,13 @@ type Status struct {
 
 // GetStatus asks Kontiner what runs of an application. It leaves out the
 // nodes, which are not the customer's business.
-func GetStatus(ctx context.Context, db *pgxpool.Pool, cluster kontiner.Cluster, e Environment, name string) (Status, error) {
+func GetStatus(ctx context.Context, db *pgxpool.Pool, cluster *link.Cluster, e Environment, name string) (Status, error) {
 	a, err := find(ctx, db, e, name, "")
 	if err != nil {
 		return Status{}, err
 	}
 	s := Status{Instances: []Instance{}}
-	tenant, err := cluster.Tenant(e.Tenant)
+	tenant, err := cluster.Tenant(ctx, db, e.Tenant)
 	if err != nil {
 		return s, err
 	}

@@ -51,7 +51,7 @@ func (s *Server) recentLogs(w http.ResponseWriter, r *http.Request, _ auth.Key) 
 	if s.cluster == nil {
 		return errNoCluster
 	}
-	tenant, err := s.cluster.Tenant(r.PathValue("tenant"))
+	tenant, err := s.cluster.Tenant(r.Context(), s.db, r.PathValue("tenant"))
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, key auth.Key
 	}
 	defer s.streams.remove(tenant)
 
-	inKontiner, err := s.cluster.Tenant(tenant)
+	inKontiner, err := s.cluster.Tenant(r.Context(), s.db, tenant)
 	if err != nil {
 		return err
 	}

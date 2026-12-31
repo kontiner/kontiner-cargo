@@ -24,6 +24,8 @@ func (s *Server) tenantRoutes() {
 	s.handle("GET "+oneTenant, auth.ReadStatus, s.getTenant)
 	s.change("PATCH "+oneTenant, auth.ManageTenants, "tenant.update", updateTenant)
 	s.change("DELETE "+oneTenant, auth.ManageTenants, "tenant.delete", deleteTenant)
+	s.handle("GET "+oneTenant+"/cluster", auth.ManageTenants, s.getConnection)
+	s.change("PUT "+oneTenant+"/cluster", auth.ManageTenants, "tenant.connect", s.connectTenant)
 	s.handle("GET /v1/deleted-tenants/{name}", auth.ManageTenants, s.getDeletedTenant)
 
 	s.handle("GET "+projects, auth.ReadStatus, s.listProjects)
@@ -107,17 +109,42 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, _ auth.Key)
 }
 
 func (s *Server) createTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
-	var in named
+	var in struct {
+		named
+		UseExisting bool `json:"useExisting"`
+	}
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
 	t, err := tenant.Create(r.Context(), tx, in.Name, in.DisplayName)
 	if err == nil && s.cluster != nil {
-		// Last. If the transaction fails after it, an empty tenant stays in
-		// Kontiner, and the next request uses it.
-		err = s.cluster.CreateTenant(r.Context(), t.Name)
+		// Last, so that hardly anything can fail after it.
+		_, err = s.cluster.Connect(r.Context(), tx, t.Name, in.UseExisting)
 	}
 	return result{status: http.StatusCreated, body: t, target: t.Name, tenant: t.Name}, err
+}
+
+func (s *Server) getConnection(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
+	if s.cluster == nil {
+		return errNoCluster
+	}
+	c, err := s.cluster.Get(r.Context(), s.db, r.PathValue("tenant"))
+	return answer(w, c, err)
+}
+
+func (s *Server) connectTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.cluster == nil {
+		return result{}, errNoCluster
+	}
+	var in struct {
+		UseExisting bool `json:"useExisting"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	name := r.PathValue("tenant")
+	c, err := s.cluster.Connect(r.Context(), tx, name, in.UseExisting)
+	return result{status: http.StatusOK, body: c, target: name}, err
 }
 
 func (s *Server) getTenant(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
