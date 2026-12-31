@@ -2,7 +2,7 @@
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
 
-**Status: just started, not usable yet.** Only the server and its database are built. See the [plan](PLAN.md) and the [tasks](TASKS.md).
+**Status: just started, not usable yet.** Only the server, its database, and API keys are built. See the [plan](PLAN.md) and the [tasks](TASKS.md).
 
 ## Develop
 
@@ -21,3 +21,12 @@ bin/kontiner-cargo       # serves on port 8080
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 
 `/healthz` says that the program runs, and `/readyz` that it takes requests: the database answers, and the program is not stopping. The program updates its tables when it starts ([rules](internal/database/migrations/README.md)).
+
+### Keys
+
+```sh
+bin/kontiner-cargo platform-key create website    # prints the key once
+curl -H "Authorization: Bearer $KEY" localhost:8080/v1/tenants/acme/keys
+```
+
+Whoever has a platform key controls every tenant, so only this command makes one, and the API cannot. Keys of a tenant are made through the API, with the role `owner`, `developer`, or `viewer`. [One table](internal/auth/roles.go) says what each role may do.

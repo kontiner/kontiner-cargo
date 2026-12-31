@@ -17,7 +17,7 @@ import (
 
 func newTest() (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return New(slog.New(slog.NewJSONHandler(&logs, nil)), func(context.Context) error { return nil }), &logs
+	return New(slog.New(slog.NewJSONHandler(&logs, nil)), func(context.Context) error { return nil }, nil), &logs
 }
 
 func do(s *Server, method, path string) *httptest.ResponseRecorder {
@@ -60,7 +60,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestNotReady(t *testing.T) {
-	s := New(slog.New(slog.DiscardHandler), func(context.Context) error { return errors.New("db at 10.0.0.1 is down") })
+	s := New(slog.New(slog.DiscardHandler), func(context.Context) error { return errors.New("db at 10.0.0.1 is down") }, nil)
 	w := do(s, "GET", "/readyz")
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "10.0.0.1") {
 		t.Errorf("got %d %s", w.Code, w.Body)
