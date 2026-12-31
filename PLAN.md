@@ -1,8 +1,8 @@
-# Dermaga: plan
+# Kontiner Cargo: plan
 
-Dermaga is an API, with an MCP server, that deploys applications from GitHub repositories on [Kontiner](https://github.com/savana-id/kontiner). It does what Dokploy does on Docker Swarm, but has no web interface: a website that uses Dermaga brings its own, under its own brand. Dermaga decides what runs. Kontiner runs it and enforces the limits.
+Kontiner Cargo is an API, with an MCP server, that deploys applications from GitHub repositories on [Kontiner](https://github.com/savana-id/kontiner). It does what Dokploy does on Docker Swarm, but has no web interface: a website that uses Kontiner Cargo brings its own, under its own brand. Kontiner Cargo decides what runs. Kontiner runs it and enforces the limits.
 
-Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at v0.1.64 on the same day. **Nothing is built yet.** Dermaga starts after Kontiner has tenants.
+Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at v0.1.64 on the same day. **Nothing is built yet.** Kontiner Cargo starts after Kontiner has tenants.
 
 ## Decisions
 
@@ -11,27 +11,27 @@ Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at 
 | Shape | A separate project on top of Kontiner | Kontiner stays a general orchestrator |
 | Interface | A public API and MCP; no web interface | The first user is deployaja.id. It already has a website, sign-in, and customer accounts, and adds deploys from GitHub |
 | Users | Websites that sell hosting, and companies with their own internal site | Needs tenants in Kontiner |
-| Where it runs | A system Box on `master-worker-node` | As the portal and Traefik do. A name such as `plugin-dermaga` makes it a system Box without a change in Kontiner |
+| Where it runs | A system Box on `master-worker-node` | As the portal and Traefik do. A name such as `plugin-kontiner-cargo` makes it a system Box without a change in Kontiner |
 | Access to Kontiner | The new Platform role, not an operator certificate | A break-in must not reach nodes and system Boxes |
 | Content of a Box | One application or one template | Small manifests; a rollback or delete touches nothing else |
-| Projects and environments | Kept in Dermaga, and set as labels on Boxes | Kontiner does not need to know them |
+| Projects and environments | Kept in Kontiner Cargo, and set as labels on Boxes | Kontiner does not need to know them |
 | Builds | GitHub Actions in the customer's repository; an own builder later | Customer code is built on GitHub's runners, not on our servers |
 | Images | A registry reachable from the internet; Harbor for now | Private images on ghcr.io would make each customer create a token by hand |
-| Who deploys a new image | Dermaga, through the Go SDK | Kontiner's API stays closed to the internet |
-| Billing | None; only a usage report per tenant | Dermaga is free to install, by sellers and companies alike |
-| Certificates | Kontiner gets them from Let's Encrypt | Helps users without Dermaga too |
+| Who deploys a new image | Kontiner Cargo, through the Go SDK | Kontiner's API stays closed to the internet |
+| Billing | None; only a usage report per tenant | Kontiner Cargo is free to install, by sellers and companies alike |
+| Certificates | Kontiner gets them from Let's Encrypt | Helps users without Kontiner Cargo too |
 
 ## Model
 
 ```
 Tenant                      known to Kontiner
-└── Project                 Dermaga only
-    └── Environment         Dermaga only: production, staging
+└── Project                 Kontiner Cargo only
+    └── Environment         Kontiner Cargo only: production, staging
         └── Box             known to Kontiner: one application or template
 ```
 
-- Boxes reach each other only through a Service that is shared with `shareWith`, and only within one environment. Dermaga chooses what is shared; Kontiner's firewall enforces it.
-- `shareWith` is stored in the revision of the Box that offers the Service. Rolling that Box back can bring back an old list, so Dermaga checks the list again after a rollback.
+- Boxes reach each other only through a Service that is shared with `shareWith`, and only within one environment. Kontiner Cargo chooses what is shared; Kontiner's firewall enforces it.
+- `shareWith` is stored in the revision of the Box that offers the Service. Rolling that Box back can bring back an old list, so Kontiner Cargo checks the list again after a rollback.
 
 ## API
 
@@ -45,7 +45,7 @@ The API is the product, so it is stable, versioned, and described with OpenAPI. 
 
 ### Who signs in where
 
-The website keeps its own users, sign-in, and invitations. Dermaga knows only tenants and keys.
+The website keeps its own users, sign-in, and invitations. Kontiner Cargo knows only tenants and keys.
 
 | Key | Held by | May |
 |---|---|---|
@@ -61,15 +61,15 @@ The website keeps its own users, sign-in, and invitations. Dermaga knows only te
 ### MCP
 
 - An AI client gets the same actions as the API, with a tenant key and that key's role. A platform key is refused.
-- An action that destroys something, such as deleting a project, or that changes what runs, such as a rollback, takes two calls. The first says what will happen and returns a code that is valid for a short time. The second carries out that action only. Dermaga enforces this; it does not rely on the AI client.
+- An action that destroys something, such as deleting a project, or that changes what runs, such as a rollback, takes two calls. The first says what will happen and returns a code that is valid for a short time. The second carries out that action only. Kontiner Cargo enforces this; it does not rely on the AI client.
 - Secret values are never returned.
 - Logs and repository content can hold text that tries to steer an AI. They are returned as data, marked as untrusted.
 
-## Dermaga and Kontiner Portal
+## Kontiner Cargo and Kontiner Portal
 
 Two separate products. They are not merged, and the portal keeps its name for now.
 
-| | Kontiner Portal | Dermaga |
+| | Kontiner Portal | Kontiner Cargo |
 |---|---|---|
 | For | Operators of the cluster | Websites and tools that deploy for customers |
 | Form | A web interface | An API and MCP, without a web interface |
@@ -87,19 +87,19 @@ Two separate products. They are not merged, and the portal keeps its name for no
 ## From push to running
 
 1. The website sends the customer to GitHub to install the GitHub App and pick a repository. GitHub sends them back to the website.
-2. Dermaga writes a workflow file to it. The App needs permission to write workflows.
+2. Kontiner Cargo writes a workflow file to it. The App needs permission to write workflows.
 3. Each push builds the image in GitHub Actions, with the repository's Dockerfile, or with Railpack if it has none.
 4. The workflow pushes the image to the registry, tagged with the commit.
-5. Dermaga sets the image, by digest, on the Workload.
-6. Kontiner starts the new instance, and stops the old one when the new one is ready. Dermaga always sets a readiness check, because without one an application counts as ready once its process runs. An application with a volume has a short pause.
+5. Kontiner Cargo sets the image, by digest, on the Workload.
+6. Kontiner starts the new instance, and stops the old one when the new one is ready. Kontiner Cargo always sets a readiness check, because without one an application counts as ready once its process runs. An application with a volume has a short pause.
 7. If the rollout fails, Kontiner restores the last revision.
 8. The API gives the build's status from GitHub and the result of the rollout, and a webhook tells the website.
 
 ### GitHub App
 
-- One App per Dermaga installation, registered by whoever runs it, so customers see that name and logo on GitHub. Each customer installs it on their own account or organization.
-- The return from GitHub carries a value that Dermaga made for that tenant and that works once. Without it, someone could link another person's installation to their own tenant.
-- Dermaga records which tenant an installation belongs to, and refuses its use by another tenant.
+- One App per Kontiner Cargo installation, registered by whoever runs it, so customers see that name and logo on GitHub. Each customer installs it on their own account or organization.
+- The return from GitHub carries a value that Kontiner Cargo made for that tenant and that works once. Without it, someone could link another person's installation to their own tenant.
+- Kontiner Cargo records which tenant an installation belongs to, and refuses its use by another tenant.
 - GitHub tokens are short-lived and cover only the repositories that the customer picked.
 - The signature of every webhook is checked first.
 
@@ -124,7 +124,7 @@ Two separate products. They are not merged, and the portal keeps its name for no
 | Backend | Go, with Kontiner's Go SDK |
 | API | HTTP and JSON, described with OpenAPI |
 | MCP | Part of the same program, over HTTP |
-| Database | PostgreSQL, so that Dermaga can run more than one replica |
+| Database | PostgreSQL, so that Kontiner Cargo can run more than one replica |
 
 If a web interface is ever added, it uses the public API like any other client, and Svelte like Kontiner Portal.
 
@@ -132,7 +132,7 @@ As a system Box, every replica runs on `master-worker-node`. More replicas allow
 
 ## Registry
 
-Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It is the only registry that Dermaga supports for now, also in small installations. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk, which is accepted.
+Harbor for now: one Harbor project per tenant, with its own storage quota, robot accounts, and tag retention. It is the only registry that Kontiner Cargo supports for now, also in small installations. It needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk, which is accepted.
 
 Harbor runs as a Box on a worker with a large disk. It cannot have the name of a system Box, because Kontiner always places those on `master-worker-node`. The operator owns it.
 
@@ -147,9 +147,9 @@ Kontiner's own registry is not ready for this: one `push` account can overwrite 
 
 ## Templates and databases
 
-- **Catalogs.** Templates live in versioned catalog repositories, apart from Dermaga. Anyone can make a catalog, and the API says which ones are official. Updating a catalog does not change what is already installed.
+- **Catalogs.** Templates live in versioned catalog repositories, apart from Kontiner Cargo. Anyone can make a catalog, and the API says which ones are official. Updating a catalog does not change what is already installed.
 - **Content.** A template holds Box manifests, the fields to ask the user for, and which Secrets to generate. It names images by digest, and workers pull them from where they are published.
-- **Database in one call.** Dermaga generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`.
+- **Database in one call.** Kontiner Cargo generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`.
 - **Shared services.** A template brings its own Redis or database by default. The caller can choose one that already runs in the same environment.
 
 ### Docker Compose import
@@ -172,12 +172,12 @@ Containers in Kontiner have no Linux capabilities, and applications listen on po
 - For their own domain, customers point DNS at the server and prove ownership with a TXT record. The certificate is made after that.
 - A hostname has one owner. Kontiner refuses one that another tenant uses.
 
-## Limits in Dermaga
+## Limits in Kontiner Cargo
 
-Kontiner enforces the limits; Dermaga sets and reports them.
+Kontiner enforces the limits; Kontiner Cargo sets and reports them.
 
-- The platform key sets the quota of each tenant. For each application, Dermaga sets the limit of its Box and the sizes of its volumes.
-- The limit of a Box is not in its manifest. Dermaga sets it with the Platform role, and only for an owner key, within the tenant's quota, or for the platform key. A developer key cannot raise it.
+- The platform key sets the quota of each tenant. For each application, Kontiner Cargo sets the limit of its Box and the sizes of its volumes.
+- The limit of a Box is not in its manifest. Kontiner Cargo sets it with the Platform role, and only for an owner key, within the tenant's quota, or for the platform key. A developer key cannot raise it.
 - Every template and database comes with a volume size, which the caller can change before installing.
 - The API gives what is used and what is left, and passes on Kontiner's message when an apply is refused.
 - A webhook warns when a volume is 85% full. A full volume refuses writes, and a database can stop on that.
@@ -186,8 +186,8 @@ Kontiner enforces the limits; Dermaga sets and reports them.
 
 Later, not in the first version. The API gives the CPU, memory, and disk that each tenant uses, for example per month.
 
-- **No billing.** Dermaga is free to install and knows no prices or invoices. A hosting seller can bill from these numbers in their own system; a company can see what each team uses and set quotas by it.
-- **Own history.** Dermaga adds up the usage per hour and keeps it itself. Prometheus in Kontiner keeps only 15 days and can have gaps.
+- **No billing.** Kontiner Cargo is free to install and knows no prices or invoices. A hosting seller can bill from these numbers in their own system; a company can see what each team uses and set quotas by it.
+- **Own history.** Kontiner Cargo adds up the usage per hour and keeps it itself. Prometheus in Kontiner keeps only 15 days and can have gaps.
 
 ## Kontiner changes needed first
 
@@ -200,7 +200,7 @@ Later, not in the first version. The API gives the CPU, memory, and disk that ea
    |---|---|---|---|
    | Tenant admin | Customers | Everything in the tenant's Boxes, with delete, `exec`, and Secrets | Nodes, plugins, system Boxes, other tenants |
    | Tenant deployer | Customers' CI | Deploy, roll back, read logs | Delete a Box, `exec`, other tenants |
-   | Platform | Dermaga | Create tenants, set quotas, act for any tenant | Nodes and system Boxes |
+   | Platform | Kontiner Cargo | Create tenants, set quotas, act for any tenant | Nodes and system Boxes |
 
    Each action of the Platform role is logged with its tenant.
 3. **Network.** `shareWith` across tenants is refused. Containers may reach the internet, but not the nodes, private networks, cloud metadata addresses, or port 25. Only an operator can make an exception, per tenant.
@@ -229,7 +229,7 @@ Later, not in the first version. The API gives the CPU, memory, and disk that ea
 2. **Limits per Box in Kontiner,** with volume sizes. They help without tenants too.
 3. **Tenants in Kontiner:** names and migration, then roles, network limits, and quotas per tenant.
 4. **Other Kontiner changes:** hostname owner first, then labels, Jobs, and HTTPS.
-5. **Dermaga, first version:** tenants and keys, projects and environments, the GitHub App, build and deploy, variables, logs, rollback, a subdomain with HTTPS, a PostgreSQL database in one call, webhooks, and the OpenAPI description.
+5. **Kontiner Cargo, first version:** tenants and keys, projects and environments, the GitHub App, build and deploy, variables, logs, rollback, a subdomain with HTTPS, a PostgreSQL database in one call, webhooks, and the OpenAPI description.
 6. **MCP,** on top of the finished API.
 7. **Templates,** then Compose import.
 8. **Preview deployments** and customers' own domains.
@@ -239,9 +239,9 @@ The first version is done when a website can connect a repository and show the r
 
 ## Open questions
 
-1. **GitHub sign-in to Harbor.** A Harbor hosting company documents OIDC sign-in mapped to robot accounts. It is not confirmed for open source Harbor. Without it, Dermaga checks GitHub's token and creates a short-lived robot account.
+1. **GitHub sign-in to Harbor.** A Harbor hosting company documents OIDC sign-in mapped to robot accounts. It is not confirmed for open source Harbor. Without it, Kontiner Cargo checks GitHub's token and creates a short-lived robot account.
 2. **Registry on one node.** If that node is down, builds cannot push and other nodes cannot pull new images.
 3. **DNS provider.** A wildcard certificate needs access to the provider's API. Which one comes first?
-4. **Dermaga's certificate.** How it is stored and renewed.
+4. **Kontiner Cargo's certificate.** How it is stored and renewed.
 5. **An own builder,** for example for repositories outside GitHub. Rootless BuildKit cannot run in a normal Kontiner container, because the system calls that it needs are blocked. For now: a special profile on a build node for one's own team, and a VM per build for customers who do not trust each other.
-6. **One node carries the entrance.** Dermaga and Traefik run on `master-worker-node`. If it is down, no application can be reached from outside. Kontiner's plan now has a design with several Traefiks and one address that moves between them. Dermaga itself still runs on one node. Decide whether deployaja.id needs this before it sells deploys.
+6. **One node carries the entrance.** Kontiner Cargo and Traefik run on `master-worker-node`. If it is down, no application can be reached from outside. Kontiner's plan now has a design with several Traefiks and one address that moves between them. Kontiner Cargo itself still runs on one node. Decide whether deployaja.id needs this before it sells deploys.

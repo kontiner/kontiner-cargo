@@ -1,4 +1,4 @@
-# Dermaga
+# Kontiner Cargo
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
 
