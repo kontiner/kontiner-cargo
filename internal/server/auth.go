@@ -46,6 +46,7 @@ type result struct {
 	body   any    // none if nil
 	target string // what was changed, for the activity log
 	tenant string // only if it is not in the path
+	secret bool   // body holds a secret, which must not be stored
 }
 
 // changer makes a change in tx, and only there.
@@ -53,36 +54,54 @@ type changer func(r *http.Request, key auth.Key, tx pgx.Tx) (result, error)
 
 // change adds a route that changes something. The change is written to the
 // activity log as event, in the same transaction, and the client is told only
-// after both are stored.
+// after both are stored. A request with an Idempotency-Key is done once.
 func (s *Server) change(pattern string, action auth.Action, event string, h changer) {
 	s.handle(pattern, action, func(w http.ResponseWriter, r *http.Request, key auth.Key) error {
 		user := r.Header.Get(userHeader)
 		if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
 			return input.Error(userHeader + " must have at most 200 characters, in UTF-8")
 		}
-		var res result
+		var out stored
 		err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
-			if res, err = h(r, key, tx); err != nil {
-				return err
-			}
-			return activity.Record(r.Context(), tx, activity.Entry{
-				Tenant: cmp.Or(res.tenant, r.PathValue("tenant")), Action: event, Target: res.target, User: user,
-				Key:       &activity.Key{ID: key.ID, Role: key.Role, Name: key.Name},
-				RequestID: w.Header().Get(requestIDHeader),
+			out, err = once(r.Context(), tx, key, r, func() (result, error) {
+				res, err := h(r, key, tx)
+				if err != nil {
+					return result{}, err
+				}
+				return res, activity.Record(r.Context(), tx, activity.Entry{
+					Tenant: cmp.Or(res.tenant, r.PathValue("tenant")), Action: event, Target: res.target, User: user,
+					Key:       &activity.Key{ID: key.ID, Role: key.Role, Name: key.Name},
+					RequestID: w.Header().Get(requestIDHeader),
+				})
 			})
+			return err
 		})
 		if err != nil {
 			return err
 		}
 		// An answer can hold a secret that is shown once.
 		w.Header().Set("Cache-Control", "no-store")
-		if res.body == nil {
-			w.WriteHeader(res.status)
-			return nil
+		if out.replay {
+			w.Header().Set(replayHeader, "true")
 		}
-		writeJSON(w, res.status, res.body)
+		if out.body != nil {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		w.WriteHeader(out.status)
+		_, _ = w.Write(out.body)
 		return nil
 	})
+}
+
+// encode turns a result into the answer that is sent, and stored to repeat.
+func encode(res result) (stored, error) {
+	out := stored{status: res.status}
+	if res.body == nil {
+		return out, nil
+	}
+	var err error
+	out.body, err = json.Marshal(res.body)
+	return out, err
 }
 
 var errForbidden = errors.New("the role of the key does not allow this")
@@ -120,6 +139,7 @@ func (s *Server) authorize(r *http.Request, action auth.Action) (auth.Key, error
 // client only learns that something went wrong.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	var invalid input.Error
+	var done alreadyDone
 	switch {
 	case errors.Is(err, auth.ErrInvalidKey):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -132,7 +152,11 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, tenant.ErrExists):
 		writeError(w, http.StatusConflict, CodeAlreadyExists, "This name is taken. The name of a deleted tenant stays taken.")
 	case errors.Is(err, tenant.ErrNotEmpty):
-		writeError(w, http.StatusConflict, CodeNotEmpty, "This is not empty. Delete what is in it first.")
+		writeError(w, http.StatusConflict, CodeNotEmpty, "This is not empty. Delete what is in it first, and wait for operations that run.")
+	case errors.Is(err, errKeyReused):
+		writeError(w, http.StatusConflict, CodeIdempotencyKeyReused, "This Idempotency-Key was used for another request. Use a new one for each request.")
+	case errors.As(err, &done):
+		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, CodeInvalidRequest, err.Error())
 	default:
@@ -141,10 +165,13 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	}
 }
 
+// maxBody is the largest body that is read.
+const maxBody = 1 << 20
+
 // readJSON reads the body into v. It refuses fields that v does not have, so
 // that a typo is not ignored.
 func readJSON(r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return input.Error("the body is not valid: " + err.Error())

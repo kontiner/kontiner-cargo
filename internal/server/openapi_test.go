@@ -123,6 +123,11 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 				t.Errorf("%s is described, but does not exist", pattern)
 				continue
 			}
+			for _, header := range []string{userHeader, idempotencyHeader} {
+				if has := op.Parameters.GetByInAndName("header", header) != nil; has != (method != "GET") {
+					t.Errorf("%s: describes %s: %v", pattern, header, has)
+				}
+			}
 			var want []any
 			for _, role := range []auth.Role{auth.Platform, auth.Owner, auth.Developer, auth.Viewer} {
 				if role.May(action) {
@@ -143,7 +148,8 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 
 // The codes are part of the API, so each one is explained.
 func TestEveryErrorCodeIsDescribed(t *testing.T) {
-	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeAlreadyExists, CodeNotEmpty, CodeInternal} {
+	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeAlreadyExists, CodeNotEmpty,
+		CodeIdempotencyKeyReused, CodeAlreadyDone, CodeInternal} {
 		if !bytes.Contains(openAPI, []byte("- `"+code+"` (")) {
 			t.Errorf("%s is not described", code)
 		}

@@ -40,7 +40,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
   - [x] **CARGO-7.1 [CHATGPT]** Confirm: stage 1 starts before Kontiner has tenants, with an operator certificate on a test cluster only. The plan says that Kontiner Cargo starts after tenants.
     - Yes. Start stage 1 on a test cluster only. Keep customer access closed through stage 2 and replace the operator certificate before onboarding.
   - [ ] **CARGO-7.2** For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.79 does (`make contract`).
-- [ ] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
+- [x] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
 - [ ] **CARGO-9 Applications.** One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
 - [ ] **CARGO-10 Variables.** Secret values as a Secret, others as a Config. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
 - [ ] **CARGO-11 Logs.** Recent logs as a stream, and older ones from Loki if it is installed. *Needs: CARGO-9.*

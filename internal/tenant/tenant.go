@@ -130,10 +130,14 @@ func Update(ctx context.Context, db database.DB, name, displayName string) (Tena
 		RETURNING name, display_name, created_at`, name, displayName)
 }
 
-// Delete deletes a tenant without projects, and its keys. db must be a
+// Delete deletes a tenant without projects and without work that runs, and
+// its keys and finished operations. db must be a
 // transaction.
 func Delete(ctx context.Context, db database.DB, name string) error {
 	if _, err := db.Exec(ctx, "DELETE FROM api_keys WHERE tenant = $1", name); err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, "DELETE FROM operations WHERE tenant = $1 AND finished_at IS NOT NULL", name); err != nil {
 		return err
 	}
 	return deleted(db.Exec(ctx, "DELETE FROM tenants WHERE name = $1", name))
