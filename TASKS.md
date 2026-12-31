@@ -28,9 +28,9 @@ The plan puts tenants in Kontiner first, and Kontiner has them since v0.1.80, as
 - [~] **CARGO-4 Activity log.** Built; waits for CARGO-4.2. Who did what, in which tenant: the key, and the user name that the website sends. *Needs: CARGO-3.*
   - [x] **CARGO-4.1 [CHATGPT]** Confirm: only owner and platform keys may read the activity log, because it names people. Developer and viewer keys may not.
     - Yes. Allow platform keys and owners of the requested tenant only. Keep activity log access separate from application log access.
-  - [ ] **CARGO-4.2 [CHATGPT]** How long are entries kept? They can hold names or email addresses that the website sends, so Indonesia's personal data law (UU PDP) may apply. Nothing is deleted until this is answered.
+  - [ ] **CARGO-4.2 [CHATGPT]** How long are entries kept? They can hold names or email addresses that the website sends, so Indonesia's personal data law (UU PDP) may apply.
     - Recommend a configurable 90-day window for incident investigations, with daily cleanup and opaque user IDs where possible. This is a proposed product default. [UU PDP](https://jdih.komdigi.go.id/produk_hukum/view/id/832/t/crc32/) is not the basis for the 90-day figure.
-    - **Open, for the project owner:** confirm applicable retention obligations and holds before enabling deletion or collecting customer data.
+    - **Open, for the project owner:** confirm applicable retention obligations and holds before enabling deletion or collecting customer data. The deletion is built (CARGO-34), and is on by default: set `KONTINER_CARGO_ACTIVITY_DAYS=forever` in an installation that starts before this is answered.
 - [x] **CARGO-5 OpenAPI.** A description of `/v1`, served by the program. A test fails when it and the routes differ. *Needs: CARGO-3.*
 - [x] **CARGO-6 Tenants, projects, and environments.** Create, list, change, and delete them. A key of one tenant never sees another tenant's data, with tests. The name of a deleted tenant is not used again, because the activity log finds entries by it. *Needs: CARGO-3, CARGO-4, CARGO-5.*
 
@@ -164,7 +164,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
   - [x] **CARGO-23.2 [CHATGPT]** Which license?
     - The project owner approved the [Apache License, Version 2.0](LICENSE), matching Kontiner.
   - [ ] **CARGO-23.3 Follow the guide on a real cluster.** Install, make a key, renew the certificate, update, and restore a backup. The tests apply the Box to the real master without running it, and run the image and its database in containers beside it.
-- [ ] **CARGO-34 Retention of the activity log.** Entries older than a configurable time, 90 days by default, are deleted each day. *Needs: CARGO-4, with the owner's answer to CARGO-4.2.*
+- [~] **CARGO-34 Retention of the activity log.** Entries older than a configurable time, 90 days by default, are deleted each day. Built, with `forever` for a hold; waits for CARGO-4.2. *Needs: CARGO-4, with the owner's answer to CARGO-4.2.*
 - [ ] **CARGO-24 Security review.** Keys, borders between tenants, limits on requests, the registry open to the internet, and whether shared nodes are acceptable for customers of deployaja.id. Before launch, the registry and the entrance must survive the loss of a node, with a test of each. *Needs: CARGO-18, CARGO-21, CARGO-22, CARGO-23, CARGO-34.*
   - [x] **CARGO-24.1 [CHATGPT]** Does deployaja.id need an entrance that survives a lost node? Traefik on several nodes is built in Kontiner; Kontiner Cargo itself still runs on one node.
     - Yes. Use multiple Traefik nodes with failover and test loss of the active node. Cargo’s API still goes down if its single node fails.

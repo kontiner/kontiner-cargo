@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,9 @@ type Config struct {
 	// Registry is the Harbor. All of it or nothing is set, and it needs the
 	// GitHub App.
 	Registry registry.Settings
+	// ActivityDays is how long entries of the activity log are kept, or 0 for
+	// ever.
+	ActivityDays int
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -105,7 +109,7 @@ func readDir(dir string) (map[string]string, error) {
 }
 
 func load(getenv func(string) string) (Config, error) {
-	c := Config{Listen: ":8080", LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}
+	c := Config{Listen: ":8080", ActivityDays: 90, LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}
 	var errs []error
 	bad := func(name string, err error) {
 		errs = append(errs, fmt.Errorf("%s: %w", name, err))
@@ -197,6 +201,18 @@ func load(getenv func(string) string) (Config, error) {
 		if c.GitHub == (github.Settings{}) {
 			bad("KONTINER_CARGO_GITHUB_APP", errors.New("must be set with KONTINER_CARGO_HARBOR_URL"))
 		}
+	}
+	switch v := getenv("KONTINER_CARGO_ACTIVITY_DAYS"); v {
+	case "":
+	case "forever":
+		c.ActivityDays = 0
+	default:
+		// 0 is refused, because it could mean to keep nothing.
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 3650 {
+			bad("KONTINER_CARGO_ACTIVITY_DAYS", errors.New("must be from 1 to 3650, or forever"))
+		}
+		c.ActivityDays = n
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {

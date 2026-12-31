@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/savana-id/kontiner-cargo/internal/activity"
 	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/config"
@@ -111,6 +112,9 @@ func run() error {
 	}
 	worker := operation.NewWorker(db, log, handlers)
 	background := []func(context.Context){worker.Run}
+	if cfg.ActivityDays > 0 {
+		background = append(background, func(ctx context.Context) { activity.Clean(ctx, db, log, cfg.ActivityDays) })
+	}
 	if images != nil {
 		background = append(background, images.Run, func(ctx context.Context) { build.Watch(ctx, db, log, app) })
 	}
