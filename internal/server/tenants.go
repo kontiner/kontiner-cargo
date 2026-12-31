@@ -9,6 +9,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 	"github.com/savana-id/kontiner-cargo/internal/link"
+	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/tenant"
 )
 
@@ -30,6 +31,7 @@ func (s *Server) tenantRoutes() {
 	s.change("PUT "+oneTenant+"/cluster", auth.ManageTenants, "tenant.connect", s.connectTenant)
 	s.handle("GET "+oneTenant+"/quota", auth.ReadStatus, s.getQuota)
 	s.change("PUT "+oneTenant+"/quota", auth.ManageTenants, "tenant.quota", s.setQuota)
+	s.change("PUT "+oneTenant+"/quota/images", auth.ManageTenants, "tenant.quota.images", s.setImageQuota)
 	s.handle("GET "+oneTenant+"/volumes", auth.ReadStatus, s.listVolumes)
 	s.handle("GET /v1/deleted-tenants/{name}", auth.ManageTenants, s.getDeletedTenant)
 
@@ -160,8 +162,30 @@ func (s *Server) getQuota(w http.ResponseWriter, r *http.Request, _ auth.Key) er
 	if s.cluster == nil {
 		return errNoCluster
 	}
-	q, err := s.cluster.Quota(r.Context(), s.db, r.PathValue("tenant"))
-	return answer(w, q, err)
+	name := r.PathValue("tenant")
+	q, err := s.cluster.Quota(r.Context(), s.db, name)
+	if err != nil {
+		return err
+	}
+	return answer(w, struct {
+		link.Quota
+		Images *registry.Quota `json:"images,omitempty"`
+	}{q, s.registry.Quota(r.Context(), name)}, nil)
+}
+
+func (s *Server) setImageQuota(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	if s.registry == nil {
+		return result{}, errNoRegistry
+	}
+	var in struct {
+		LimitMiB int64 `json:"limitMiB"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	name := r.PathValue("tenant")
+	q, err := s.registry.SetQuota(r.Context(), tx, name, in.LimitMiB)
+	return result{status: http.StatusOK, body: q, target: name}, err
 }
 
 func (s *Server) setQuota(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {

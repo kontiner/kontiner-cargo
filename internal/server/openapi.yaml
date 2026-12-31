@@ -224,7 +224,7 @@ paths:
       summary: See what a tenant may use, and what is used and left
       description: |
         Everything counts with its limits and with all replicas, whether it is busy or not, from its first deployment on.
-        The volumes of deleted databases count too. The images in the registry do not: they have a quota of their own.
+        The volumes of deleted databases count too. The images in the registry do not: they have a quota of their own, `images`.
       x-roles: [platform, owner, developer, viewer]
       responses:
         "200":
@@ -260,6 +260,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Quota"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/quota/images:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    put:
+      operationId: setImageQuota
+      tags: [Tenants]
+      summary: Set how much disk the images of a tenant may use
+      description: |
+        This is in the registry, and apart from the other quota. Before this, a tenant has the default of the registry. A limit
+        below what is used deletes nothing, but builds cannot push until old images are gone. Send it again after an error.
+      x-roles: [platform]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limitMiB]
+              additionalProperties: false
+              properties:
+                limitMiB:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000000
+      responses:
+        "200":
+          description: The quota, as the registry has it now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageQuota"
         default:
           $ref: "#/components/responses/Error"
 
@@ -1938,6 +1975,24 @@ components:
           $ref: "#/components/schemas/Amounts"
         left:
           $ref: "#/components/schemas/Left"
+        images:
+          $ref: "#/components/schemas/ImageQuota"
+    ImageQuota:
+      type: object
+      description: |
+        The disk that images use in the registry. In a quota it is missing if there is no registry, if the tenant has not used it
+        yet, or if it cannot be reached now.
+      required: [usedMiB]
+      properties:
+        limitMiB:
+          type: integer
+          description: Missing for no limit. Then builds cannot push.
+        usedMiB:
+          type: integer
+          description: Layers that several images share count once
+        leftMiB:
+          type: integer
+          description: 0 if more is used than the limit
     Volume:
       type: object
       required: [name, deleted, sizeMiB]

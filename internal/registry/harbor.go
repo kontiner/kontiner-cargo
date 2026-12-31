@@ -170,7 +170,7 @@ func (r *Registry) call(ctx context.Context, method, path string, in, out any, e
 }
 
 // makeProject makes the project of a tenant, if there is none. Nobody can read
-// it without signing in. It gets the quota that Harbor gives new projects.
+// it without signing in. It has the quota that Harbor gives new projects, until SetQuota.
 func (r *Registry) makeProject(ctx context.Context, tenant string) error {
 	name := Project(tenant)
 	if _, err := r.db.Exec(ctx, "INSERT INTO harbor_projects (name, tenant) VALUES ($1, $2) ON CONFLICT DO NOTHING", name, tenant); err != nil {
@@ -186,13 +186,11 @@ func (r *Registry) makeProject(ctx context.Context, tenant string) error {
 
 // checkQuota refuses a project that can fill the disk of the registry.
 func (r *Registry) checkQuota(ctx context.Context, name string) error {
-	var out struct {
-		Quota struct{ Hard struct{ Storage int64 } }
-	}
-	if _, err := r.call(ctx, http.MethodGet, "/projects/"+name+"/summary", nil, &out); err != nil {
+	hard, _, err := r.storageOf(ctx, name)
+	if err != nil {
 		return err
 	}
-	if out.Quota.Hard.Storage <= 0 { // -1 is no limit, and it is missing if quotas are off
+	if hard <= 0 {
 		return fmt.Errorf("%w: the project %s has no storage quota, or the user of KONTINER_CARGO_HARBOR_USER may not read it", ErrUnavailable, name)
 	}
 	return nil
