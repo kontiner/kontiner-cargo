@@ -74,6 +74,36 @@ func TestKontinerNeedsBothSettings(t *testing.T) {
 	}
 }
 
+func TestGitHubNeedsAllSettings(t *testing.T) {
+	all := map[string]string{"KONTINER_CARGO_GITHUB_APP": "cargo", "KONTINER_CARGO_GITHUB_CLIENT_ID": "id", "KONTINER_CARGO_GITHUB_CLIENT_SECRET": "hunter2",
+		"KONTINER_CARGO_GITHUB_PRIVATE_KEY_FILE": "/key.pem", "KONTINER_CARGO_GITHUB_WEBHOOK_SECRET": "0123456789abcdefghij"}
+	load := func(without, short string) error {
+		_, err := Load(func(name string) string {
+			switch name {
+			case "KONTINER_CARGO_DATABASE_URL":
+				return "postgres://db/x"
+			case without:
+				return ""
+			case short:
+				return "hunter2"
+			}
+			return all[name]
+		})
+		return err
+	}
+	if err := load("", ""); err != nil {
+		t.Error(err)
+	}
+	for name := range all {
+		if err := load(name, ""); err == nil || !strings.HasPrefix(err.Error(), name+":") {
+			t.Errorf("without %s: %v", name, err)
+		}
+	}
+	if err := load("", "KONTINER_CARGO_GITHUB_WEBHOOK_SECRET"); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("a short secret: %v", err)
+	}
+}
+
 func TestWrongLokiURL(t *testing.T) {
 	for _, v := range []string{"10.0.0.5:30310", "ftp://loki", "http://", "http://user:hunter2@loki", "http://loki?hunter2", ":hunter2"} {
 		_, err := Load(func(name string) string {

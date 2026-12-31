@@ -30,6 +30,13 @@ tags:
       - **Check the signature first,** as [Standard Webhooks](https://www.standardwebhooks.com) describes, with the headers `webhook-id`, `webhook-timestamp`, and `webhook-signature`. There are libraries for it. Refuse a timestamp that is more than 5 minutes off.
       - **Answer `2xx` within 15 seconds.** Everything else is a failure, also a redirect. It is sent again after 10 seconds, then after longer pauses of up to an hour, for 3 days.
       - **An event can come more than once,** with the same `webhook-id`, and a later event can come first: compare `timestamp`.
+  - name: GitHub
+    description: |
+      Links the GitHub accounts of a customer to a tenant, so that it can deploy from their repositories.
+
+      1. Begin a link, and send the customer to `installUrl`, or to `authorizeUrl` if the App is installed already.
+      2. GitHub sends the customer back to your website, to the callback address of the App, with `code` and `state`, and `installation_id` after an installation. Check that it is the same customer who began.
+      3. Send these on, to link the installation.
   - name: Keys
   - name: Activity
 
@@ -1012,6 +1019,115 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/github/links:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    post:
+      operationId: beginGitHubLink
+      tags: [GitHub]
+      summary: Begin to link a GitHub account
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "201":
+          description: Where to send the customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitHubLink"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/github/installations:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listGitHubInstallations
+      tags: [GitHub]
+      summary: List the installations of the GitHub App that are linked
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The installations, the oldest link first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [installations]
+                properties:
+                  installations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitHubInstallation"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: linkGitHubInstallation
+      tags: [GitHub]
+      summary: Link an installation of the GitHub App
+      description: |
+        With what the customer brought back from GitHub. The GitHub user must own the account, or administer every repository of the installation. An installation belongs to one tenant.
+
+        A `code` works for one request, also if it fails. The `state` can be used again after a failure: send the customer to `authorizeUrl` for a new `code`.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, code]
+              additionalProperties: false
+              properties:
+                state:
+                  type: string
+                  maxLength: 100
+                code:
+                  type: string
+                  maxLength: 500
+                installationId:
+                  type: integer
+                  format: int64
+                  description: The `installation_id` from GitHub. Can be left out if the customer has only one.
+      responses:
+        "201":
+          description: The installation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitHubInstallation"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/github/installations/{installation}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - name: installation
+        in: path
+        required: true
+        description: The ID of the installation
+        schema:
+          type: string
+    delete:
+      operationId: unlinkGitHubInstallation
+      tags: [GitHub]
+      summary: Unlink an installation of the GitHub App
+      description: The App stays installed on GitHub until the customer removes it there. If they do, the link is deleted too.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "204":
+          description: The installation is unlinked
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/keys:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -1282,6 +1398,10 @@ components:
                       - `log_history_unavailable` (503): older logs cannot be read now
                       - `too_many_streams` (429): the tenant has too many open log streams
                       - `cannot_roll_back` (409): the deployment is not one to roll back to
+                      - `no_github` (501): the operator has set no GitHub App
+                      - `github_unavailable` (503): GitHub cannot be reached now
+                      - `linked_elsewhere` (409): the installation of the GitHub App belongs to another tenant
+                      - `several_installations` (409): the customer has several, and the message lists them. Send the customer to `authorizeUrl` again, and then say which with `installationId`
                       - `internal` (500)
                   message:
                     type: string
@@ -1796,6 +1916,41 @@ components:
           type: string
           format: date-time
         finishedAt:
+          type: string
+          format: date-time
+    GitHubLink:
+      type: object
+      required: [state, installUrl, authorizeUrl, expiresAt]
+      properties:
+        state:
+          type: string
+          description: GitHub gives it back with the customer. It works once, for this tenant only.
+        installUrl:
+          type: string
+          description: Where the customer installs the App and picks repositories
+        authorizeUrl:
+          type: string
+          description: For a customer who has the App installed already
+        expiresAt:
+          type: string
+          format: date-time
+    GitHubInstallation:
+      type: object
+      required: [id, account, accountType, suspended, linkedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        account:
+          type: string
+          description: The name of the account or organization on GitHub, when it was linked
+        accountType:
+          type: string
+          enum: [User, Organization]
+        suspended:
+          type: boolean
+          description: Whether it is suspended on GitHub, so that nothing can be done with it
+        linkedAt:
           type: string
           format: date-time
     WebhookEvent:

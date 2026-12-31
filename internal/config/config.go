@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
 
@@ -27,6 +28,8 @@ type Config struct {
 	// WebhookURL is the address of the website that is told about events, and
 	// WebhookSecret signs them. Both or none are set.
 	WebhookURL, WebhookSecret string
+	// GitHub is the GitHub App. All of it or nothing is set.
+	GitHub github.Settings
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -74,6 +77,29 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if err := webhook.CheckSecret(c.WebhookSecret); err != nil {
 			bad("KONTINER_CARGO_WEBHOOK_SECRET", err)
+		}
+	}
+	app := []struct {
+		name  string
+		value *string
+	}{
+		{"KONTINER_CARGO_GITHUB_APP", &c.GitHub.Name},
+		{"KONTINER_CARGO_GITHUB_CLIENT_ID", &c.GitHub.ClientID},
+		{"KONTINER_CARGO_GITHUB_CLIENT_SECRET", &c.GitHub.ClientSecret},
+		{"KONTINER_CARGO_GITHUB_PRIVATE_KEY_FILE", &c.GitHub.PrivateKeyFile},
+		{"KONTINER_CARGO_GITHUB_WEBHOOK_SECRET", &c.GitHub.WebhookSecret},
+	}
+	for _, x := range app {
+		*x.value = getenv(x.name)
+	}
+	if c.GitHub != (github.Settings{}) {
+		for _, x := range app {
+			if *x.value == "" {
+				bad(x.name, errors.New("must be set with the other settings of the GitHub App"))
+			}
+		}
+		if n := len(c.GitHub.WebhookSecret); n > 0 && n < 20 {
+			bad("KONTINER_CARGO_GITHUB_WEBHOOK_SECRET", errors.New("must have at least 20 characters"))
 		}
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {

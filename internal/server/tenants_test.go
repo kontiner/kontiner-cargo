@@ -96,7 +96,7 @@ func TestNoRouteLetsAnotherTenantIn(t *testing.T) {
 	}
 	a.want(202, "owner", "POST", environmentsPath+"/production/databases", `{"name":"main","application":"web"}`)
 	made := a.make("owner", `{"name":"x","role":"viewer"}`)
-	path := strings.NewReplacer("{tenant}", "acme", "{project}", "shop", "{environment}", "production", "{key}", made.ID, "{application}", "web", "{database}", "main", "{deployment}", dep.ID, "{operation}", a.operation("acme", "x").ID)
+	path := strings.NewReplacer("{tenant}", "acme", "{project}", "shop", "{environment}", "production", "{key}", made.ID, "{application}", "web", "{database}", "main", "{deployment}", dep.ID, "{installation}", "1", "{operation}", a.operation("acme", "x").ID)
 	before := a.activity("platform", "/v1/activity").Activity[0].ID
 	n := 0
 	for pattern, action := range a.s.routes {

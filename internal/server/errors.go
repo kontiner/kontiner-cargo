@@ -24,6 +24,10 @@ const (
 	CodeLogHistoryUnavailable = "log_history_unavailable"
 	CodeTooManyStreams        = "too_many_streams"
 	CodeCannotRollBack        = "cannot_roll_back"
+	CodeNoGitHub              = "no_github"
+	CodeGitHubUnavailable     = "github_unavailable"
+	CodeLinkedElsewhere       = "linked_elsewhere"
+	CodeSeveralInstallations  = "several_installations"
 	CodeInternal              = "internal"
 )
 

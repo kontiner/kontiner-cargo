@@ -98,7 +98,8 @@ Two separate products. They are not merged, and the portal keeps its name for no
 ### GitHub App
 
 - One App per Kontiner Cargo installation, registered by whoever runs it, so customers see that name and logo on GitHub. Each customer installs it on their own account or organization.
-- The return from GitHub carries a value that Kontiner Cargo made for that tenant and that works once. Without it, someone could link another person's installation to their own tenant.
+- The return from GitHub carries a value that Kontiner Cargo made for that tenant and that works once. Without it, someone could make a customer link the wrong account.
+- That value does not prove whose installation it is: the ID of the installation comes through the browser, and anybody can change it. So GitHub is asked, as the customer. They must own the account, or administer every repository of the installation, because GitHub also names members who may only read one.
 - Kontiner Cargo records which tenant an installation belongs to, and refuses its use by another tenant.
 - GitHub tokens are short-lived and cover only the repositories that the customer picked.
 - The signature of every webhook is checked first.
