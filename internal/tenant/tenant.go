@@ -81,6 +81,10 @@ func Delete(ctx context.Context, db database.DB, name string) error {
 			return err
 		}
 	}
+	// Builds that run lose their permission to push.
+	if _, err := db.Exec(ctx, "UPDATE registry_logins SET expires_at = now() WHERE tenant = $1 AND expires_at > now()", name); err != nil {
+		return err
+	}
 	return store.Deleted(db.Exec(ctx, "DELETE FROM tenants WHERE name = $1", name))
 }
 

@@ -1402,6 +1402,8 @@ components:
                       - `github_unavailable` (503): GitHub cannot be reached now
                       - `linked_elsewhere` (409): the installation of the GitHub App belongs to another tenant
                       - `several_installations` (409): the customer has several, and the message lists them. Send the customer to `authorizeUrl` again, and then say which with `installationId`
+                      - `no_registry` (501): the operator has set no registry. Only builds get this one and the next
+                      - `registry_unavailable` (503): the registry cannot be reached now
                       - `internal` (500)
                   message:
                     type: string

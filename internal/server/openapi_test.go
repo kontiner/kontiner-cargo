@@ -125,7 +125,7 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 		for method, op := range item.Operations() {
 			pattern := method + " " + path
 			described = append(described, pattern)
-			action, ok := New(slog.New(slog.DiscardHandler), nil, nil, nil, nil).routes[pattern]
+			action, ok := New(slog.New(slog.DiscardHandler), nil, nil, nil, nil, nil).routes[pattern]
 			if !ok {
 				t.Errorf("%s is described, but does not exist", pattern)
 				continue
@@ -146,7 +146,7 @@ func TestEveryRouteIsDescribed(t *testing.T) {
 			}
 		}
 	}
-	for pattern := range New(slog.New(slog.DiscardHandler), nil, nil, nil, nil).routes {
+	for pattern := range New(slog.New(slog.DiscardHandler), nil, nil, nil, nil, nil).routes {
 		if !slices.Contains(described, pattern) {
 			t.Errorf("%s is not described", pattern)
 		}
@@ -158,7 +158,7 @@ func TestEveryErrorCodeIsDescribed(t *testing.T) {
 	for _, code := range []string{CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeNotFound, CodeMethodNotAllowed, CodeAlreadyExists, CodeNotEmpty,
 		CodeIdempotencyKeyReused, CodeAlreadyDone, CodeBeingDeleted, CodeKontinerUnavailable, CodeNoLogHistory,
 		CodeLogHistoryUnavailable, CodeTooManyStreams, CodeCannotRollBack, CodeNoGitHub, CodeGitHubUnavailable,
-		CodeLinkedElsewhere, CodeSeveralInstallations, CodeInternal} {
+		CodeLinkedElsewhere, CodeSeveralInstallations, CodeNoRegistry, CodeRegistryUnavailable, CodeInternal} {
 		if !bytes.Contains(openAPI, []byte("- `"+code+"` (")) {
 			t.Errorf("%s is not described", code)
 		}

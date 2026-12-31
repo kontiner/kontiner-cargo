@@ -104,6 +104,44 @@ func TestGitHubNeedsAllSettings(t *testing.T) {
 	}
 }
 
+func TestHarborNeedsAllSettings(t *testing.T) {
+	all := map[string]string{"KONTINER_CARGO_URL": "https://cargo.example.com", "KONTINER_CARGO_HARBOR_URL": "https://registry.example.com",
+		"KONTINER_CARGO_HARBOR_USER": "robot$cargo", "KONTINER_CARGO_HARBOR_PASSWORD": "hunter2"}
+	app := map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x", "KONTINER_CARGO_GITHUB_APP": "cargo", "KONTINER_CARGO_GITHUB_CLIENT_ID": "id",
+		"KONTINER_CARGO_GITHUB_CLIENT_SECRET": "x", "KONTINER_CARGO_GITHUB_PRIVATE_KEY_FILE": "/key.pem", "KONTINER_CARGO_GITHUB_WEBHOOK_SECRET": "0123456789abcdefghij"}
+	load := func(change map[string]string) error {
+		_, err := Load(func(name string) string {
+			for _, m := range []map[string]string{change, all, app} {
+				if v, ok := m[name]; ok {
+					return v
+				}
+			}
+			return ""
+		})
+		return err
+	}
+	if err := load(nil); err != nil {
+		t.Error(err)
+	}
+	for name := range all {
+		if err := load(map[string]string{name: ""}); err == nil || !strings.HasPrefix(err.Error(), name+":") {
+			t.Errorf("without %s: %v", name, err)
+		}
+	}
+	if err := load(map[string]string{"KONTINER_CARGO_HARBOR_URL": "http://hunter2"}); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("a wrong address: %v", err)
+	}
+	none := map[string]string{}
+	for name := range app {
+		if strings.Contains(name, "GITHUB") {
+			none[name] = ""
+		}
+	}
+	if err := load(none); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_GITHUB_APP:") {
+		t.Errorf("without a GitHub App: %v", err)
+	}
+}
+
 func TestWrongLokiURL(t *testing.T) {
 	for _, v := range []string{"10.0.0.5:30310", "ftp://loki", "http://", "http://user:hunter2@loki", "http://loki?hunter2", ":hunter2"} {
 		_, err := Load(func(name string) string {

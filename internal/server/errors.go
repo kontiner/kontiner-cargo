@@ -28,6 +28,8 @@ const (
 	CodeGitHubUnavailable     = "github_unavailable"
 	CodeLinkedElsewhere       = "linked_elsewhere"
 	CodeSeveralInstallations  = "several_installations"
+	CodeNoRegistry            = "no_registry"
+	CodeRegistryUnavailable   = "registry_unavailable"
 	CodeInternal              = "internal"
 )
 

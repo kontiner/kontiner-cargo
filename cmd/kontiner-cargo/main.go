@@ -18,6 +18,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/logs"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/server"
 	"github.com/savana-id/kontiner-cargo/internal/webhook"
 )
@@ -89,6 +90,14 @@ func run() error {
 		}
 	}
 
+	var images *registry.Registry
+	if cfg.Registry != (registry.Settings{}) {
+		if images, err = registry.New(db, log, app, cfg.Registry); err != nil {
+			return err
+		}
+		background = append(background, images.Run)
+	}
+
 	l, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
@@ -98,7 +107,7 @@ func run() error {
 	for _, run := range background {
 		wg.Go(func() { run(ctx) })
 	}
-	err = server.New(log, db, cluster, history, app).Serve(ctx, l, cfg.StopTimeout)
+	err = server.New(log, db, cluster, history, app, images).Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
 	wg.Wait()
 	return err

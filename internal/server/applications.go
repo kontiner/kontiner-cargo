@@ -148,6 +148,9 @@ func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) 
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
+	if err := s.registry.MayUse(r.PathValue("tenant"), in.Image); err != nil {
+		return result{}, err
+	}
 	name := r.PathValue("application")
 	d, err := application.Deploy(r.Context(), tx, environmentOf(r), name, in.Image)
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, name)}, err

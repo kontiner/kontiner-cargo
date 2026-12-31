@@ -1,0 +1,153 @@
+// Package harbortest has a Harbor for tests.
+package harbortest
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+)
+
+// User and Password are those that may make projects and robots.
+const (
+	User     = "robot$cargo"
+	Password = "harbor-hunter2"
+)
+
+// Robot is an account that can push to a project.
+type Robot struct{ Name, Secret, Project string }
+
+// Fake has the checks that Harbor 2.15.0 has in its source. It was never
+// compared with a real one.
+type Fake struct {
+	URL string
+
+	mu       sync.Mutex
+	projects []string
+	robots   map[int64]Robot
+	last     int64
+	down     bool
+	// Made, if set, is called after a robot was made, before the answer.
+	Made func()
+}
+
+// The same for projects and robots.
+var nameRE = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
+
+// New starts a Harbor.
+func New(t *testing.T) *Fake {
+	f := &Fake{robots: map[int64]Robot{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v2.0/projects", f.project)
+	mux.HandleFunc("POST /api/v2.0/robots", f.robot)
+	mux.HandleFunc("DELETE /api/v2.0/robots/{id}", f.remove)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, _ := r.BasicAuth()
+		f.mu.Lock()
+		down := f.down
+		f.mu.Unlock()
+		switch {
+		case down:
+			fail(w, 500, "down")
+		case user != User || password != Password:
+			fail(w, 401, "unauthorized")
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(s.Close)
+	f.URL = s.URL
+	return f
+}
+
+// Down makes every request fail, until it is called with false.
+func (f *Fake) Down(down bool) { f.mu.Lock(); defer f.mu.Unlock(); f.down = down }
+
+// Robots returns the robots that there are.
+func (f *Fake) Robots() (list []Robot) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.robots {
+		list = append(list, r)
+	}
+	return list
+}
+
+// Projects returns the projects in the order in which they were made.
+func (f *Fake) Projects() []string { f.mu.Lock(); defer f.mu.Unlock(); return slices.Clone(f.projects) }
+
+func fail(w http.ResponseWriter, status int, message string) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]string{"code": "X", "message": message}}})
+}
+
+func (f *Fake) project(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name     string `json:"project_name"`
+		Metadata struct{ Public string }
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case !nameRE.MatchString(in.Name) || len(in.Name) > 255 || in.Metadata.Public != "false":
+		fail(w, 400, "invalid project")
+	case slices.Contains(f.projects, in.Name):
+		fail(w, 409, "the project exists")
+	default:
+		f.projects = append(f.projects, in.Name)
+		w.WriteHeader(201)
+	}
+}
+
+func (f *Fake) robot(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name, Level string
+		Duration    int
+		Permissions []struct {
+			Kind, Namespace string
+			Access          []struct{ Resource, Action string }
+		}
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if !nameRE.MatchString(in.Name) || in.Level != "project" || in.Duration != 1 || len(in.Permissions) != 1 ||
+		in.Permissions[0].Kind != "project" || fmt.Sprint(in.Permissions[0].Access) != "[{repository push} {repository pull}]" {
+		fail(w, 400, "invalid robot")
+		return
+	}
+	f.mu.Lock()
+	project := in.Permissions[0].Namespace
+	if !slices.Contains(f.projects, project) {
+		f.mu.Unlock()
+		fail(w, 404, "no such project")
+		return
+	}
+	f.last++
+	id := f.last
+	bot := Robot{"robot$" + project + "+" + in.Name, rand.Text(), project}
+	f.robots[id] = bot
+	made := f.Made
+	f.mu.Unlock()
+	if made != nil {
+		made()
+	}
+	w.WriteHeader(201)
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "name": bot.Name, "secret": bot.Secret, "expires_at": 1})
+}
+
+func (f *Fake) remove(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.robots[id]; !ok {
+		fail(w, 404, "robot not found")
+		return
+	}
+	delete(f.robots, id)
+}
