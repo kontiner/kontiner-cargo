@@ -41,7 +41,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - Yes. Start stage 1 on a test cluster only. Keep customer access closed through stage 2 and replace the operator certificate before onboarding.
   - [ ] **CARGO-7.2** For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.79 does (`make contract`).
 - [x] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
-- [~] **CARGO-9 Applications.** Built, with limits for each copy instead of the Box (K-11); waits for CARGO-9.1 and CARGO-9.2. One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
+- [x] **CARGO-9 Applications.** With limits for each copy; the limit of the Box itself comes with K-11 and CARGO-21. One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
   - [x] **CARGO-9.1 [CHATGPT]** Confirm: an application reserves all of its memory, but only a quarter of its CPU limit, so more applications fit on a node and share the CPU when it is busy. See `internal/application/manifest.go`.
     - Yes. Per replica, request the full memory limit and 25% of the CPU limit (minimum 10m). Keep the full CPU limit for bursts and quota accounting.
   - [x] **CARGO-9.2 [CHATGPT]** Does the first version need applications that do not answer HTTP, such as a queue worker? Every deployment gets a readiness check, and Kontiner's is HTTP only, so such an application cannot be deployed now.
@@ -92,7 +92,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 ## Stage 3: the first version
 
 - [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
-- [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5, K-11.*
+- [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. CPU counts with its full limit. *Needs: CARGO-20, K-5, K-11.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
 - [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. The guide says to restart Kontiner Cargo before the old certificate is revoked: a new certificate is used for new connections, but an open one keeps the old certificate. *Needs: CARGO-20.*
   - [x] **CARGO-23.1 [CHATGPT]** How is Kontiner Cargo's own certificate stored and renewed?
