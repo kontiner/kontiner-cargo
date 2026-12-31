@@ -36,9 +36,10 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ### Deploy
 
-- [ ] **CARGO-7 Kontiner client.** One small interface over the Go SDK, with a fake for tests. It uses an operator certificate on a test cluster only, until K-3. *Needs: CARGO-1.*
+- [~] **CARGO-7 Kontiner client.** Built; waits for CARGO-7.2. One small interface over the Go SDK, with a fake for tests. It uses an operator certificate on a test cluster only, until K-3. *Needs: CARGO-1.*
   - [x] **CARGO-7.1 [CHATGPT]** Confirm: stage 1 starts before Kontiner has tenants, with an operator certificate on a test cluster only. The plan says that Kontiner Cargo starts after tenants.
     - Yes. Start stage 1 on a test cluster only. Keep customer access closed through stage 2 and replace the operator certificate before onboarding.
+  - [ ] **CARGO-7.2** For the project owner: which test cluster may Kontiner Cargo use, and in which directory are `ca.crt`, `tls.crt`, and `tls.key` for it? Until then it runs only against the Kontiner of the tests, which acts as the real v0.1.79 does (`make contract`).
 - [ ] **CARGO-8 Long work.** Operations with an ID to follow, idempotency keys, and work that goes on after a restart of the program. *Needs: CARGO-2.*
 - [ ] **CARGO-9 Applications.** One application becomes one Box: manifest, readiness check, limit of the Box, and rollout by image digest. *Needs: CARGO-6, CARGO-7, CARGO-8.*
 - [ ] **CARGO-10 Variables.** Secret values as a Secret, others as a Config. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
@@ -88,7 +89,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
 - [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left. *Needs: CARGO-20, K-5.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
-- [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. *Needs: CARGO-20.*
+- [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. The guide says to restart Kontiner Cargo before the old certificate is revoked: a new certificate is used for new connections, but an open one keeps the old certificate. *Needs: CARGO-20.*
   - [x] **CARGO-23.1 [CHATGPT]** How is Kontiner Cargo's own certificate stored and renewed?
     - Mount the Platform client certificate and private key read-only from a dedicated system Box Secret. Have the operator renew before expiry, replace the Secret, reload Cargo and verify access before retiring the old credential.
   - [ ] **CARGO-23.2 [CHATGPT]** Which license? Kontiner uses Apache 2.0. Without one, nobody else may use the code.

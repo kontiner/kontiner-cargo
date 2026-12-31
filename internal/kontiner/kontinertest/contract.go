@@ -1,0 +1,139 @@
+package kontinertest
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/savana-id/kontiner/sdk"
+)
+
+// Contract checks what Kontiner Cargo relies on. It runs against Fake in every
+// test, and can run against a real cluster, so that the two stay the same. It
+// makes a Box with this name, which must not exist, and deletes it.
+func Contract(t *testing.T, c interface {
+	Apply(context.Context, []byte, sdk.ApplyOptions) (*sdk.Result, error)
+	OperationResult(context.Context, string) (*sdk.Result, error)
+	GetBox(context.Context, string) (*sdk.Box, error)
+	DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk.Result, error)
+}, name, image string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	run := sdk.NewIdempotencyKey() // so that the keys are new on a real cluster
+	manifest := func(replicas string) []byte {
+		return []byte(strings.NewReplacer("NAME", name, "IMAGE", image, "REPLICAS", replicas).Replace(`apiVersion: kontiner.io/v1alpha1
+kind: Box
+metadata: {name: NAME}
+spec: {members: [{kind: Workload, name: web}]}
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Workload
+metadata: {name: web}
+spec:
+  image: IMAGE
+  replicas: REPLICAS
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+`))
+	}
+	wantErr := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Fatalf("%s: got %v, want %v", what, err, want)
+		}
+	}
+	apply := func(replicas, key string, o sdk.ApplyOptions) *sdk.Result {
+		t.Helper()
+		o.IdempotencyKey = run + key
+		r, err := c.Apply(ctx, manifest(replicas), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	finish := func(r *sdk.Result) {
+		t.Helper()
+		for {
+			now, err := c.OperationResult(ctx, r.OperationID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sdk.Terminal(now.Phase) {
+				if now.Phase != sdk.PhaseSucceeded {
+					t.Fatalf("%s: %s", now.Phase, now.Reason)
+				}
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
+	_, err := c.GetBox(ctx, name)
+	wantErr("get a missing Box", err, sdk.ErrNotFound)
+	_, err = c.DeleteBox(ctx, name, sdk.ActionOptions{IdempotencyKey: run + "missing"})
+	wantErr("delete a missing Box", err, sdk.ErrNotFound)
+	_, err = c.OperationResult(ctx, "op-missing")
+	wantErr("get a missing operation", err, sdk.ErrNotFound)
+	_, err = c.Apply(ctx, []byte("kind: Nothing\n"), sdk.ApplyOptions{})
+	wantErr("apply nonsense", err, sdk.ErrInvalid)
+
+	first := apply("1", "a", sdk.ApplyOptions{IfNew: true})
+	if first.OperationID == "" || first.Box != name || first.Revision < 1 || !first.Changed {
+		t.Fatalf("first apply: %+v", first)
+	}
+	finish(first)
+	b, err := c.GetBox(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Revision != first.Revision || len(b.Workloads) != 1 || b.Workloads[0].Replicas != 1 || b.Workloads[0].Image != image {
+		t.Fatalf("the Box: %+v", b)
+	}
+
+	if again := apply("1", "a", sdk.ApplyOptions{IfNew: true}); again.OperationID != first.OperationID {
+		t.Fatalf("the same key made another operation: %+v", again)
+	}
+	_, err = c.Apply(ctx, manifest("2"), sdk.ApplyOptions{IdempotencyKey: run + "a"})
+	wantErr("another manifest with the same key", err, sdk.ErrConflict)
+	_, err = c.Apply(ctx, manifest("2"), sdk.ApplyOptions{IdempotencyKey: run + "b", IfNew: true})
+	wantErr("apply to a Box that exists, only if it is new", err, sdk.ErrPrecondition)
+	_, err = c.Apply(ctx, manifest("2"), sdk.ApplyOptions{IdempotencyKey: run + "c", IfRevision: first.Revision + 5})
+	wantErr("apply at another revision", err, sdk.ErrPrecondition)
+
+	same := apply("1", "d", sdk.ApplyOptions{})
+	if same.OperationID == first.OperationID || same.Changed || same.Revision != first.Revision {
+		t.Fatalf("the same manifest with a new key: %+v", same)
+	}
+	finish(same)
+	second := apply("2", "e", sdk.ApplyOptions{IfRevision: first.Revision})
+	if second.Revision != first.Revision+1 || !second.Changed {
+		t.Fatalf("second apply: %+v", second)
+	}
+	finish(second)
+
+	_, err = c.DeleteBox(ctx, name, sdk.ActionOptions{IdempotencyKey: run + "f", IfRevision: first.Revision})
+	wantErr("delete at another revision", err, sdk.ErrPrecondition)
+	del := func(key string) *sdk.Result {
+		t.Helper()
+		r, err := c.DeleteBox(ctx, name, sdk.ActionOptions{IdempotencyKey: run + key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	gone := del("g")
+	finish(gone)
+	_, err = c.GetBox(ctx, name)
+	wantErr("get a deleted Box", err, sdk.ErrNotFound)
+	if again := del("g"); again.OperationID != gone.OperationID {
+		t.Fatalf("the same key made another delete: %+v", again)
+	}
+
+	back := apply("1", "h", sdk.ApplyOptions{IfNew: true})
+	if back.Revision != second.Revision+1 {
+		t.Fatalf("after a delete the revisions do not go on: %+v", back)
+	}
+	finish(back)
+	finish(del("i"))
+}

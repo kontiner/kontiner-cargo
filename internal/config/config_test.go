@@ -16,22 +16,25 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{":8080", "postgres://db/x", slog.LevelInfo, 20 * time.Second}); c != want {
+	if want := (Config{Listen: ":8080", DatabaseURL: "postgres://db/x", LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
 }
 
 func TestSettings(t *testing.T) {
 	c, err := Load(env(map[string]string{
-		"KONTINER_CARGO_LISTEN":       "127.0.0.1:9000",
-		"KONTINER_CARGO_DATABASE_URL": "postgres://db/x",
-		"KONTINER_CARGO_LOG_LEVEL":    "debug",
-		"KONTINER_CARGO_STOP_TIMEOUT": "5s",
+		"KONTINER_CARGO_LISTEN":         "127.0.0.1:9000",
+		"KONTINER_CARGO_DATABASE_URL":   "postgres://db/x",
+		"KONTINER_CARGO_LOG_LEVEL":      "debug",
+		"KONTINER_CARGO_KONTINER_URL":   "https://k:6443",
+		"KONTINER_CARGO_KONTINER_CERTS": "/certs",
+		"KONTINER_CARGO_STOP_TIMEOUT":   "5s",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{"127.0.0.1:9000", "postgres://db/x", slog.LevelDebug, 5 * time.Second}); c != want {
+	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs",
+		LogLevel: slog.LevelDebug, StopTimeout: 5 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
 }
@@ -50,6 +53,18 @@ func TestEveryWrongSettingIsNamed(t *testing.T) {
 	for name := range bad {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error does not name %s: %v", name, err)
+		}
+	}
+}
+
+func TestKontinerNeedsBothSettings(t *testing.T) {
+	for _, names := range [][2]string{
+		{"KONTINER_CARGO_KONTINER_URL", "KONTINER_CARGO_KONTINER_CERTS"},
+		{"KONTINER_CARGO_KONTINER_CERTS", "KONTINER_CARGO_KONTINER_URL"},
+	} {
+		_, err := Load(env(map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x", names[0]: "x"}))
+		if err == nil || !strings.HasPrefix(err.Error(), names[1]+":") {
+			t.Errorf("only %s: got %v", names[0], err)
 		}
 	}
 }

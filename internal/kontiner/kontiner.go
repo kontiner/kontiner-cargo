@@ -1,0 +1,42 @@
+// Package kontiner connects to the API of a Kontiner cluster.
+package kontiner
+
+import (
+	"context"
+	"crypto/tls"
+	"fmt"
+	"path/filepath"
+
+	"github.com/savana-id/kontiner/sdk"
+)
+
+// Cluster is the part of the Kontiner API that Kontiner Cargo uses. It is
+// small on purpose: the certificate may do much more. *sdk.Client has these
+// methods, and so does kontinertest.Fake.
+type Cluster interface {
+	// Apply starts the rollout of a manifest. With the same idempotency key,
+	// the same manifest starts nothing new.
+	Apply(ctx context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error)
+	// OperationResult says how far a rollout or delete is.
+	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
+	GetBox(ctx context.Context, name string) (*sdk.Box, error)
+	// DeleteBox keeps the volumes of the Box.
+	DeleteBox(ctx context.Context, name string, o sdk.ActionOptions) (*sdk.Result, error)
+}
+
+var _ Cluster = (*sdk.Client)(nil)
+
+// Connect returns a client for the API at url. The directory holds ca.crt,
+// tls.crt, and tls.key. The last two are read again for every new connection,
+// so a certificate can be renewed while the program runs. Connect does not
+// contact the cluster, but it fails if the files cannot be used.
+func Connect(url, dir string) (*sdk.Client, error) {
+	cfg, err := sdk.InClusterTLS(dir)
+	if err != nil {
+		return nil, fmt.Errorf("certificates in %s: %w", dir, err)
+	}
+	if _, err := tls.LoadX509KeyPair(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")); err != nil {
+		return nil, fmt.Errorf("certificates in %s: %w", dir, err)
+	}
+	return sdk.New(sdk.Config{Server: url, TLSConfig: cfg, UserAgent: "kontiner-cargo"})
+}

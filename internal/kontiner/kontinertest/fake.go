@@ -1,0 +1,236 @@
+// Package kontinertest has a Kontiner cluster for tests that exists only in
+// memory.
+package kontinertest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/savana-id/kontiner/sdk"
+)
+
+// Fake acts as the API of a cluster, as far as Contract checks. It does not
+// validate manifests as Kontiner does.
+type Fake struct {
+	mu sync.Mutex
+	// hold keeps new operations running until Finish.
+	hold       bool
+	err        error
+	boxes      map[string]*box
+	revisions  map[string]int64 // the last of each Box, also after a delete
+	operations map[string]*request
+	keys       map[string]*request // by idempotency key
+}
+
+type box struct {
+	manifest string
+	box      sdk.Box
+}
+
+type request struct {
+	what   string // what was asked for, to compare with a repeated key
+	result sdk.Result
+}
+
+// New returns an empty cluster, in which every operation succeeds at once.
+func New() *Fake {
+	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{}}
+}
+
+// Hold makes new operations run until Finish ends them.
+func (f *Fake) Hold() { f.mu.Lock(); defer f.mu.Unlock(); f.hold = true }
+
+// Fail makes every call return err, such as an *sdk.TransportError, until it
+// is called with nil.
+func (f *Fake) Fail(err error) { f.mu.Lock(); defer f.mu.Unlock(); f.err = err }
+
+// Finish ends an operation, such as with sdk.PhaseFailed and a reason.
+func (f *Fake) Finish(operation, phase, reason string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.operations[operation]
+	r.result.Phase, r.result.Reason = phase, reason
+}
+
+// Manifest returns the last manifest applied to a Box, or "".
+func (f *Fake) Manifest(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if b := f.boxes[name]; b != nil {
+		return b.manifest
+	}
+	return ""
+}
+
+func apiError(status int, code, message string) error {
+	return &sdk.APIError{Status: status, Code: code, Message: message}
+}
+
+func notFound(what string) error {
+	return apiError(http.StatusNotFound, "not_found", what+" not found")
+}
+
+func conflict(message string) error { return apiError(http.StatusConflict, "conflict", message) }
+
+// parse reads as much of a manifest as GetBox returns.
+func parse(manifest []byte) (sdk.Box, error) {
+	var b sdk.Box
+	d := yaml.NewDecoder(bytes.NewReader(manifest))
+	for {
+		var doc struct {
+			Kind     string
+			Metadata struct{ Name string }
+			Spec     struct {
+				Members  []sdk.BoxMember
+				Image    string
+				Replicas int
+			}
+		}
+		err := d.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return b, apiError(http.StatusBadRequest, "invalid", err.Error())
+		}
+		switch doc.Kind {
+		case "Box":
+			b.Name, b.Members = doc.Metadata.Name, doc.Spec.Members
+		case "Workload":
+			b.Workloads = append(b.Workloads, sdk.Workload{Name: doc.Metadata.Name, Image: doc.Spec.Image, Replicas: doc.Spec.Replicas})
+		}
+	}
+	if b.Name == "" {
+		return b, apiError(http.StatusBadRequest, "invalid", "the manifest has no Box")
+	}
+	for i := range b.Workloads {
+		b.Workloads[i].Box = b.Name
+	}
+	return b, nil
+}
+
+// begin returns the operation of a repeated key, or makes a new one. done
+// reports the first.
+func (f *Fake) begin(name, key, what string) (r *request, done bool, err error) {
+	if key == "" {
+		key = sdk.NewIdempotencyKey()
+	}
+	if r := f.keys[key]; r != nil {
+		if r.what != what {
+			return nil, false, conflict("the idempotency key was used for another request")
+		}
+		return r, true, nil
+	}
+	for id, r := range f.operations {
+		if r.result.Box == name && !sdk.Terminal(r.result.Phase) {
+			return nil, false, conflict("operation " + id + " is in progress for Box " + name)
+		}
+	}
+	r = &request{what: what, result: sdk.Result{OperationID: fmt.Sprintf("op-%d", len(f.operations)+1), Box: name, Phase: sdk.PhaseSucceeded, IdempotencyKey: key}}
+	if f.hold {
+		r.result.Phase = sdk.PhaseRunning
+	}
+	f.operations[r.result.OperationID], f.keys[key] = r, r
+	return r, false, nil
+}
+
+// Apply is part of kontiner.Cluster.
+func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	b, err := parse(manifest)
+	if err != nil {
+		return nil, err
+	}
+	if o.DryRun {
+		return &sdk.Result{Box: b.Name}, nil
+	}
+	now := f.boxes[b.Name]
+	if _, repeated := f.keys[o.IdempotencyKey]; !repeated &&
+		(o.IfNew && now != nil || o.IfRevision != 0 && (now == nil || now.box.Revision != o.IfRevision)) {
+		return nil, apiError(http.StatusPreconditionFailed, "conflict", "Box "+b.Name+" has another revision")
+	}
+	r, done, err := f.begin(b.Name, o.IdempotencyKey, "apply "+string(manifest))
+	if err != nil {
+		return nil, err
+	}
+	out := r.result
+	if done {
+		return &out, nil
+	}
+	if now == nil || now.manifest != string(manifest) {
+		f.revisions[b.Name]++
+		out.Changed = true
+	}
+	b.Revision = f.revisions[b.Name]
+	f.boxes[b.Name] = &box{string(manifest), b}
+	out.Revision, r.result.Revision = b.Revision, b.Revision
+	return &out, nil
+}
+
+// OperationResult is part of kontiner.Cluster.
+func (f *Fake) OperationResult(_ context.Context, id string) (*sdk.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	r := f.operations[id]
+	if r == nil {
+		return nil, notFound("operation " + id)
+	}
+	out := r.result
+	return &out, nil
+}
+
+// GetBox is part of kontiner.Cluster.
+func (f *Fake) GetBox(_ context.Context, name string) (*sdk.Box, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	b := f.boxes[name]
+	if b == nil {
+		return nil, notFound("box " + name)
+	}
+	out := b.box
+	return &out, nil
+}
+
+// DeleteBox is part of kontiner.Cluster.
+func (f *Fake) DeleteBox(_ context.Context, name string, o sdk.ActionOptions) (*sdk.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	now := f.boxes[name]
+	if _, repeated := f.keys[o.IdempotencyKey]; !repeated {
+		if now == nil {
+			return nil, notFound("box " + name)
+		}
+		if o.IfRevision != 0 && o.IfRevision != now.box.Revision {
+			return nil, apiError(http.StatusPreconditionFailed, "conflict", "Box "+name+" has another revision")
+		}
+	}
+	r, done, err := f.begin(name, o.IdempotencyKey, fmt.Sprintf("delete %s at %d", name, o.IfRevision))
+	if err != nil {
+		return nil, err
+	}
+	if !done {
+		delete(f.boxes, name)
+	}
+	out := r.result
+	return &out, nil
+}
