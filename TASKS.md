@@ -48,10 +48,10 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
     - No. Require an HTTP readiness endpoint for v1 applications. A worker can expose an internal HTTP health endpoint. Defer workers without one until Kontiner supports another readiness check.
 - [x] **CARGO-10 Variables.** Each secret value is a new Secret in Kontiner, and the others are in the manifest, so that a failed rollout goes back to the old values. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
 - [x] **CARGO-11 Logs.** Recent logs, also as a stream, and older ones from Loki if it is installed. Older lines of the same millisecond can be in the wrong order until K-12. *Needs: CARGO-9.*
-- [ ] **CARGO-12 Rollback.** To one of the last five deploys. Automatic deploys stop after it, and `shareWith` is checked again. The answer says that the database is not restored. *Needs: CARGO-9.*
+- [x] **CARGO-12 Rollback.** To one of the last five images that worked, beside the one in use. Automatic deploys stop after it, for CARGO-18 to respect. A rollback makes a new manifest, so it does not bring back an old `shareWith`. The answer says that the database is not restored. *Needs: CARGO-9.*
   - [x] **CARGO-12.1 [CHATGPT]** Which variables does a rollback use? Proposed: the old image with the variables and settings of today, so that a password that was replaced does not come back. The other way, with the variables of that deployment, would need the old secret values of the last five deployments; now they are deleted as soon as a newer deployment succeeds.
     - Roll back only the image digest. Use current variables, secrets and settings, and recheck shareWith. If readiness fails, report the failure and keep the current deployment. Never restore old credentials.
-- [ ] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application. *Needs: CARGO-10.*
+- [ ] **CARGO-13 PostgreSQL in one call.** A Box with a password, a sized volume, and a Service shared with the application, in the same environment only. The connection string becomes a Secret of the application. After a rollout of the database fails, Kontiner goes back to its old revision, with the old `shareWith`: check it then. *Needs: CARGO-10.*
 - [ ] **CARGO-14 Webhooks to the website.** Signed, with retries: deploy succeeded or failed, and a volume that is 85% full. An address in a private network is refused. *Needs: CARGO-8.*
 
 ### GitHub
@@ -65,8 +65,8 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 - [ ] **CARGO-17 Workflow file.** Written to the repository. It builds with the Dockerfile, or with Railpack without one, and pushes an image tagged with the commit. *Needs: CARGO-15, CARGO-16.*
   - [x] **CARGO-17.1 [CHATGPT]** Is an own builder needed, for repositories outside GitHub? Not planned yet.
     - No for v1. Support GitHub Actions only and revisit when another repository host is required.
-- [ ] **CARGO-18 From push to running.** A finished build deploys its digest. The API gives the status of the build, with a link to its log, and the result of the rollout. *Needs: CARGO-9, CARGO-14, CARGO-17.*
-- [ ] **CARGO-19 Image retention.** Keep the last five images of each application and the one in use. *Needs: CARGO-12, CARGO-16.*
+- [ ] **CARGO-18 From push to running.** A finished build deploys its digest, unless `automaticDeploys` is off. The API gives the status of the build, with a link to its log, and the result of the rollout. *Needs: CARGO-9, CARGO-14, CARGO-17.*
+- [ ] **CARGO-19 Image retention.** Keep the last five images of each application that worked and the one in use, as `RollbackTargets` has them, and those of deployments that wait. *Needs: CARGO-12, CARGO-16.*
 
 ## Stage 2: changes in Kontiner
 

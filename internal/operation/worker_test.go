@@ -57,7 +57,7 @@ func (f fixture) start(kind, target string, input any) Operation {
 // worker is fast, for tests.
 func (f fixture) worker(handlers map[string]Handler) *Worker {
 	w := NewWorker(f.db, slog.New(slog.DiscardHandler), handlers)
-	w.poll, w.backoff = 5*time.Millisecond, time.Millisecond
+	w.Poll, w.backoff = 5*time.Millisecond, time.Millisecond
 	return w
 }
 

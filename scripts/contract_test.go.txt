@@ -155,6 +155,22 @@ func TestCargoProgram(t *testing.T) {
 	change(`{"set":[{"name":"API_KEY","value":"two"}]}`)
 	secrets(1) // the old one is gone
 	deploy("b")
+	var back struct{ Deployments []struct{ ID, Image string } }
+	if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/rollbacks", "")), &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Deployments) != 1 || !strings.HasSuffix(back.Deployments[0].Image, strings.Repeat("a", 64)) {
+		t.Fatalf("rollbacks: %+v", back)
+	}
+	var rolled struct{ Deployment struct{ ID string } }
+	if err := json.Unmarshal([]byte(want(202, "POST", app+"/web/rollbacks", `{"deployment":"`+back.Deployments[0].ID+`"}`)), &rolled); err != nil {
+		t.Fatal(err)
+	}
+	follow(rolled.Deployment.ID)
+	secrets(1)
+	if b, err := operator.GetBox(context.Background(), box); err != nil || len(b.Workloads) != 1 || b.Workloads[0].Image != back.Deployments[0].Image {
+		t.Errorf("after the rollback: %+v, %v", b, err)
+	}
 	if b := want(200, "GET", app+"/web/status", ""); !strings.Contains(b, `"ready":2`) {
 		t.Errorf("status: %s", b)
 	}
