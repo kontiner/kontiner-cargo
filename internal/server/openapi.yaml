@@ -2168,8 +2168,9 @@ components:
           format: uri
           description: |
             Where the application is on the internet, such as `https://shop-web.apps.example.com`. It works from the first deployment
-            on. It is `PROJECT-APPLICATION`, with a random part if that is taken, and does not change. It stays with the tenant when
-            the application is deleted. Missing if the operator set no domain, and for an application of an older version until it is
+            on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
+            with a random part if that is taken or too long. It does not change, and stays with the tenant when the application is
+            deleted. Missing if the operator set no domain, and for an application of an older version until it is
             deployed again.
         port:
           type: integer

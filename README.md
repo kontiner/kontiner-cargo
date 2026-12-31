@@ -59,7 +59,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:
 
 ### Subdomains
 
-With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the application `web` of the project `shop` is at `https://shop-web.apps.example.com`, which the API gives as `url`. If that is taken, it gets a random part. Everyone can open it, so an application that is not public needs a login of its own.
+With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the application `web` of the project `shop` is at `https://shop-web.apps.example.com`, which the API gives as `url`. In any environment but `production`, the name says which: `shop-web-staging`. If it is taken or too long, it gets a random part. An application keeps its name, so one from before this version can lack its environment. Everyone can open it, so an application that is not public needs a login of its own.
 
 **Use a domain only for this**, and not one of your website or its parent. All customers share it, and an application can set cookies for the whole domain. Ask for it to be added to the [Public Suffix List](https://publicsuffix.org) before customers who do not know each other use it: then browsers keep them apart.
 
