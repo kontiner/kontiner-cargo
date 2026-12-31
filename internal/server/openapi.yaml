@@ -17,6 +17,8 @@ tags:
   - name: Tenants
   - name: Projects
   - name: Environments
+  - name: Operations
+    description: Work that takes longer than a request. Such a request returns at once with an operation to follow.
   - name: Keys
   - name: Activity
 
@@ -56,6 +58,7 @@ paths:
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -96,6 +99,7 @@ paths:
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -119,6 +123,7 @@ paths:
       x-roles: [platform]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       responses:
         "204":
           description: The tenant is deleted
@@ -156,6 +161,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -197,6 +203,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -220,6 +227,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       responses:
         "204":
           description: The project is deleted
@@ -258,6 +266,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -300,9 +309,59 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       responses:
         "204":
           description: The environment is deleted
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/operations:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+    get:
+      operationId: listOperations
+      tags: [Operations]
+      summary: List the operations of a tenant
+      x-roles: [platform, owner, developer, viewer]
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/beforeOperation"
+      responses:
+        "200":
+          description: One page, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations]
+                properties:
+                  operations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Operation"
+                  next:
+                    type: string
+                    description: Send it as `before` for the next page. Missing on the last page.
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/operations/{operation}:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/operation"
+    get:
+      operationId: getOperation
+      tags: [Operations]
+      summary: Get an operation
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
         default:
           $ref: "#/components/responses/Error"
 
@@ -337,6 +396,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       requestBody:
         required: true
         content:
@@ -381,6 +441,7 @@ paths:
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
       responses:
         "204":
           description: The key is revoked
@@ -460,6 +521,27 @@ components:
       schema:
         type: string
         maxLength: 200
+    idempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        Makes it safe to repeat a request, such as after a timeout. Use a new random value for each request, and the same one to repeat it. A request that was carried out in the last 24 hours is not carried out again, and gets the same answer, with the header `Idempotent-Replay: true`. A request that failed can be repeated with the same value.
+      schema:
+        type: string
+        maxLength: 128
+    operation:
+      name: operation
+      in: path
+      required: true
+      description: The ID of the operation
+      schema:
+        type: string
+    beforeOperation:
+      name: before
+      in: query
+      description: The value of `next` from the previous page
+      schema:
+        type: string
     limit:
       name: limit
       in: query
@@ -518,6 +600,8 @@ components:
                       - `method_not_allowed` (405)
                       - `already_exists` (409): the name is taken
                       - `not_empty` (409): delete what is in it first
+                      - `idempotency_key_reused` (409): the `Idempotency-Key` was used for another request
+                      - `already_done` (409): the request was carried out before, and its answer held a secret that cannot be shown again
                       - `internal` (500)
                   message:
                     type: string
@@ -633,6 +717,36 @@ components:
         secret:
           type: string
           description: The key to send with requests. It is not stored and cannot be read again.
+    Operation:
+      type: object
+      required: [id, tenant, kind, target, state, createdAt]
+      properties:
+        id:
+          type: string
+        tenant:
+          type: string
+        kind:
+          type: string
+          description: What it does
+        target:
+          type: string
+          description: What it changes. Operations with the same target run one after the other.
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed]
+          description: "`succeeded` and `failed` are final"
+        reason:
+          type: string
+          description: Why it failed
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
     ActivityEntry:
       type: object
       required: [id, at, action, target]

@@ -5,7 +5,7 @@ set -eu
 
 if [ -z "${KONTINER_CARGO_TEST_DATABASE_URL:-}" ]; then
 	id=$(docker run -d --rm --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=test \
-		-p 127.0.0.1::5432 postgres:17-alpine -c fsync=off)
+		-p 127.0.0.1::5432 postgres:17-alpine -c fsync=off -c max_connections=500)
 	trap 'docker rm -f "$id" >/dev/null' EXIT
 	trap 'exit 1' INT TERM
 	# Over TCP: while the image sets itself up, it answers on its socket only.

@@ -41,3 +41,7 @@ Whoever has a platform key controls every tenant, so only this command makes one
 ### Activity log
 
 Every change is stored with the key that made it, in the same transaction. A website can send the name of its user in the header `Kontiner-Cargo-User`. That name is not verified. Read the log at `/v1/tenants/{tenant}/activity`, or at `/v1/activity` with a platform key.
+
+### Long work
+
+A request that starts long work returns at once with an operation, to follow at `/v1/tenants/{tenant}/operations/{operation}`. The work goes on after a restart, also in another replica. Send an `Idempotency-Key` to make a request safe to repeat.

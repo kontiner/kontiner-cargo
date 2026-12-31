@@ -54,6 +54,7 @@ func New(log *slog.Logger, db *pgxpool.Pool) *Server {
 	s.tenantRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
+	s.operationRoutes()
 	return s
 }
 

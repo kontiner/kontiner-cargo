@@ -36,7 +36,7 @@ func createKey(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	return result{status: http.StatusCreated, body: struct {
 		auth.Key
 		Secret string `json:"secret"`
-	}{key, secret}, target: key.ID}, nil
+	}{key, secret}, target: key.ID, secret: true}, nil
 }
 
 func revokeKey(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {

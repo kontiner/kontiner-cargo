@@ -13,6 +13,7 @@ import (
 	"github.com/savana-id/kontiner-cargo/internal/config"
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/server"
 )
 
@@ -57,5 +58,11 @@ func run() error {
 		return err
 	}
 	log.Info("listening", "address", l.Addr().String())
-	return server.New(log, db).Serve(ctx, l, cfg.StopTimeout)
+	worker := operation.NewWorker(db, log, nil) // CARGO-9 adds the first kind
+	worked := make(chan struct{})
+	go func() { defer close(worked); worker.Run(ctx) }()
+	err = server.New(log, db).Serve(ctx, l, cfg.StopTimeout)
+	cancel() // also if the server failed
+	<-worked
+	return err
 }
