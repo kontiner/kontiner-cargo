@@ -23,6 +23,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
 // ErrUnavailable means that Harbor did not answer as expected.
@@ -53,16 +54,18 @@ type Registry struct {
 	// API is the address of Harbor. Tests change it.
 	API string
 
-	s      Settings
-	host   string
-	db     *pgxpool.Pool
-	log    *slog.Logger
-	app    *github.App
-	client *http.Client
+	s    Settings
+	host string
+	db   *pgxpool.Pool
+	log  *slog.Logger
+	app  *github.App
+	// cluster gets the accounts to pull. It is nil if there is none.
+	cluster kontiner.Cluster
+	client  *http.Client
 }
 
 // New returns the registry. It does not contact Harbor.
-func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, s Settings) (*Registry, error) {
+func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, cluster kontiner.Cluster, s Settings) (*Registry, error) {
 	if err := errors.Join(CheckURL(s.URL), CheckURL(s.Audience)); err != nil {
 		return nil, err
 	}
@@ -70,7 +73,7 @@ func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, s Settings) (*Regi
 	if err != nil {
 		return nil, err
 	}
-	return &Registry{API: s.URL, s: s, host: strings.ToLower(u.Host), db: db, log: log, app: app, client: &http.Client{Timeout: 10 * time.Second}}, nil
+	return &Registry{API: s.URL, s: s, host: strings.ToLower(u.Host), db: db, log: log, app: app, cluster: cluster, client: &http.Client{Timeout: 10 * time.Second}}, nil
 }
 
 // Audience is the address that builds get their permission from.
@@ -164,19 +167,36 @@ func (r *Registry) makeProject(ctx context.Context, name string) error {
 	return err
 }
 
+// checkQuota refuses a project that can fill the disk of the registry.
+func (r *Registry) checkQuota(ctx context.Context, name string) error {
+	var out struct {
+		Quota struct{ Hard struct{ Storage int64 } }
+	}
+	if _, err := r.call(ctx, http.MethodGet, "/projects/"+name+"/summary", nil, &out); err != nil {
+		return err
+	}
+	if out.Quota.Hard.Storage <= 0 { // -1 is no limit, and it is missing if quotas are off
+		return fmt.Errorf("%w: the project %s has no storage quota, or the user of KONTINER_CARGO_HARBOR_USER may not read it", ErrUnavailable, name)
+	}
+	return nil
+}
+
 type robot struct {
 	ID           int64
 	Name, Secret string
 }
 
-// makeRobot makes an account that can push to one project. Harbor ends it
-// after a day, should nobody delete it.
-func (r *Registry) makeRobot(ctx context.Context, project, name, description string) (robot, error) {
+// makeRobot makes an account for the repositories of one project, which can do
+// only the actions. Harbor ends it after some days, should nobody delete it.
+func (r *Registry) makeRobot(ctx context.Context, project, name, description string, days int, actions ...string) (robot, error) {
 	var out robot
+	access := []any{}
+	for _, action := range actions {
+		access = append(access, map[string]string{"resource": "repository", "action": action})
+	}
 	_, err := r.call(ctx, http.MethodPost, "/robots", map[string]any{
-		"name": name, "description": description, "level": "project", "duration": 1,
-		"permissions": []any{map[string]any{"kind": "project", "namespace": project, "access": []any{
-			map[string]string{"resource": "repository", "action": "push"}, map[string]string{"resource": "repository", "action": "pull"}}}},
+		"name": name, "description": description, "level": "project", "duration": days,
+		"permissions": []any{map[string]any{"kind": "project", "namespace": project, "access": access}},
 	}, &out)
 	if err == nil && (out.ID == 0 || out.Name == "" || out.Secret == "") {
 		err = fmt.Errorf("%w: a robot without a name or secret", ErrUnavailable)

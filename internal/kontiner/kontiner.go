@@ -23,7 +23,8 @@ type Cluster interface {
 	// DeleteBox keeps the volumes of the Box.
 	DeleteBox(ctx context.Context, name string, o sdk.ActionOptions) (*sdk.Result, error)
 	// PutSecret replaces the values of a Secret of a Box, which does not have to
-	// exist yet. If the Box uses the Secret, this starts a rollout.
+	// exist yet. If the Box uses the Secret, this starts a rollout,
+	// but not if it only pulls images with it.
 	PutSecret(ctx context.Context, box, name string, u sdk.SecretUpdate) (sdk.SecretMetadata, error)
 	// ListSecrets returns the Secrets of a Box without their values. They stay
 	// when the Box is deleted.

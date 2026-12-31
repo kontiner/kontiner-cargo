@@ -62,7 +62,7 @@ func TestEvents(t *testing.T) {
 	a := newAppAPI(t)
 	log := slog.New(slog.DiscardHandler)
 	ctx, cancel := context.WithCancel(context.Background())
-	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.cluster))
+	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.cluster, nil))
 	w.Finished, w.Poll = application.Finished, 20*time.Millisecond
 	done := make(chan struct{})
 	go func() { defer close(done); w.Run(ctx) }()

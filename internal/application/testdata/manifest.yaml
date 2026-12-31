@@ -35,6 +35,8 @@ spec:
   readiness:
     path: /
     port: 8080
+  imagePullSecrets:
+    - ref: image-pull
 ---
 apiVersion: kontiner.io/v1alpha1
 kind: Service

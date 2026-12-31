@@ -46,22 +46,25 @@ type rollout struct {
 // pause is the time between two looks at a rollout.
 const pause = 2 * time.Second
 
-// Handlers does the work of applications.
-func Handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster) map[string]operation.Handler {
-	return handlers(db, log, cluster, pause)
+// Handlers does the work of applications. preparePull is called with the Box of
+// an application before each rollout, so that it can pull its image. It is nil
+// without a registry.
+func Handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, preparePull func(context.Context, string) error) map[string]operation.Handler {
+	return handlers(db, log, cluster, preparePull, pause)
 }
 
-func handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, pause time.Duration) map[string]operation.Handler {
-	h := handler{db, log, cluster, pause}
+func handlers(db *pgxpool.Pool, log *slog.Logger, cluster kontiner.Cluster, preparePull func(context.Context, string) error, pause time.Duration) map[string]operation.Handler {
+	h := handler{db, log, cluster, preparePull, pause}
 	return map[string]operation.Handler{
 		deployKind: h.deploy, deleteKind: h.delete, databaseKind: h.applyDatabase, databaseDeleteKind: h.deleteDatabase}
 }
 
 type handler struct {
-	db      *pgxpool.Pool
-	log     *slog.Logger
-	cluster kontiner.Cluster
-	pause   time.Duration
+	db          *pgxpool.Pool
+	log         *slog.Logger
+	cluster     kontiner.Cluster
+	preparePull func(context.Context, string) error
+	pause       time.Duration
 }
 
 func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.Step, error) {
@@ -71,8 +74,14 @@ func (h handler) deploy(ctx context.Context, op operation.Operation) (operation.
 	}
 	manifest := ""
 	if op.Progress == nil {
-		if err := h.db.QueryRow(ctx, "SELECT manifest FROM deployments WHERE id = $1", in.Deployment).Scan(&manifest); err != nil {
+		box := ""
+		if err := h.db.QueryRow(ctx, "SELECT manifest, box FROM deployments WHERE id = $1", in.Deployment).Scan(&manifest, &box); err != nil {
 			return operation.Step{}, err
+		}
+		if h.preparePull != nil {
+			if err := h.preparePull(ctx, box); err != nil {
+				return operation.Step{}, err
+			}
 		}
 	}
 	return h.apply(ctx, op, manifest, func() error {

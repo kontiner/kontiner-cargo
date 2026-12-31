@@ -57,6 +57,8 @@ type workload struct {
 	Env           []variable  `yaml:"env"`
 	SecretEnvFrom []secretRef `yaml:"secretEnvFrom,omitempty"`
 	Readiness     probe       `yaml:"readiness"`
+	// Kontiner asks for these before each pull.
+	ImagePullSecrets []secretRef `yaml:"imagePullSecrets,omitempty"`
 }
 
 type service struct {
@@ -66,6 +68,10 @@ type service struct {
 	TargetPort int      `yaml:"targetPort"`
 	ShareWith  []string `yaml:"shareWith,omitempty"`
 }
+
+// PullSecret is the Secret in the Box of an application that has the account to
+// pull its images. Its values are replaced now and then.
+const PullSecret = "image-pull"
 
 // web is the name of the Workload and the Service in each Box.
 const web = "web"
@@ -83,6 +89,9 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 		} else {
 			w.Env = append(w.Env, variable{v.Name, *v.Value})
 		}
+	}
+	if a.privateImage {
+		w.ImagePullSecrets = []secretRef{{PullSecret}}
 	}
 	w.Resources = limits(a.CPUMillis, a.MemoryMiB, a.StorageMiB)
 	return encode(

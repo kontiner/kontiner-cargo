@@ -100,7 +100,8 @@ type Application struct {
 	// Kontiner went back to this one.
 	Current *Deployment `json:"current,omitempty"`
 
-	box string
+	box          string
+	privateImage bool
 }
 
 // Deployment is one version of an application.
@@ -118,7 +119,7 @@ type Deployment struct {
 }
 
 const (
-	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box"
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box, private_image"
 	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
 
 	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.rollback_to, d.created_at, o.finished_at
@@ -128,7 +129,7 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage)
 	return a, err
 }
 
@@ -270,6 +271,17 @@ func Deploy(ctx context.Context, tx pgx.Tx, e Environment, name, image string) (
 		return Deployment{}, input.Error("image must be like registry.example.com/shop/web@sha256:DIGEST, with an optional tag before the @")
 	}
 	return deploy(ctx, tx, e, a, image, "")
+}
+
+// UsePrivateImages makes the deployments from now on pull with the PullSecret of
+// the application. Call it before Deploy for an image that needs it.
+func UsePrivateImages(ctx context.Context, tx pgx.Tx, e Environment, name string) error {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE applications SET private_image = true WHERE box = $1", a.box)
+	return err
 }
 
 func digest(image string) string {

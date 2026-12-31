@@ -58,7 +58,10 @@ func (r *Registry) Login(ctx context.Context, token string) (Login, error) {
 	if err := r.makeProject(ctx, Project(tenant)); err != nil {
 		return Login{}, err
 	}
-	bot, err := r.makeRobot(ctx, Project(tenant), "build-"+strings.ToLower(rand.Text()), "Kontiner Cargo: "+b.Repository+", run "+b.Run)
+	if err := r.checkQuota(ctx, Project(tenant)); err != nil {
+		return Login{}, err
+	}
+	bot, err := r.makeRobot(ctx, Project(tenant), "build-"+strings.ToLower(rand.Text()), "Kontiner Cargo: "+b.Repository+", run "+b.Run, 1, "push", "pull")
 	if err != nil {
 		return Login{}, err
 	}
@@ -127,11 +130,14 @@ func (r *Registry) Clean(ctx context.Context) error {
 	return errors.Join(err, err2)
 }
 
-// Run cleans every 30 seconds until ctx ends.
+// Run cleans, and replaces the accounts to pull, every 30 seconds until ctx ends.
 func (r *Registry) Run(ctx context.Context) {
 	for {
 		if err := r.Clean(ctx); err != nil && ctx.Err() == nil {
 			r.log.Warn("cannot delete robots of builds that ended", "error", err)
+		}
+		if err := r.RotatePulls(ctx); err != nil && ctx.Err() == nil {
+			r.log.Warn("cannot replace or delete accounts to pull", "error", err)
 		}
 		select {
 		case <-ctx.Done():

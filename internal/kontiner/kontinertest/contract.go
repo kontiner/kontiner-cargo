@@ -40,6 +40,7 @@ metadata: {name: web}
 spec:
   image: IMAGE
   replicas: REPLICAS
+  imagePullSecrets: [{ref: a}]
   resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
 `))
 	}
@@ -125,6 +126,11 @@ spec:
 	}
 	if b.Revision != first.Revision || len(b.Workloads) != 1 || b.Workloads[0].Replicas != 1 || b.Workloads[0].Image != image {
 		t.Fatalf("the Box: %+v", b)
+	}
+
+	// A new account to pull changes nothing that runs: see the revisions below.
+	if _, err := c.PutSecret(ctx, name, "a", sdk.SecretUpdate{Values: map[string][]byte{"KEY": []byte("new")}}); err != nil {
+		t.Fatal(err)
 	}
 
 	if again := apply("1", "a", sdk.ApplyOptions{IfNew: true}); again.OperationID != first.OperationID {
