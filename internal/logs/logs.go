@@ -43,9 +43,9 @@ type Recent struct {
 
 // GetRecent returns up to limit lines of each instance of a Box, and with
 // since only ones that are not older.
-func GetRecent(ctx context.Context, cluster kontiner.Cluster, box string, limit int, since time.Duration) (Recent, error) {
+func GetRecent(ctx context.Context, tenant kontiner.Tenant, box string, limit int, since time.Duration) (Recent, error) {
 	r := Recent{Lines: []Line{}}
-	l, err := cluster.Logs(ctx, sdk.LogOptions{Box: box, Limit: limit, Since: since})
+	l, err := tenant.Logs(ctx, sdk.LogOptions{Box: box, Limit: limit, Since: since})
 	if errors.Is(err, sdk.ErrNotFound) {
 		return r, nil // nothing runs
 	}
@@ -73,9 +73,9 @@ const (
 
 // Follower returns the lines of a Box as they are written, each once.
 type Follower struct {
-	cluster kontiner.Cluster
-	box     string
-	now     func() time.Time
+	tenant kontiner.Tenant
+	box    string
+	now    func() time.Time
 
 	started bool
 	from    time.Time // all lines before this were seen
@@ -91,8 +91,8 @@ type position struct {
 }
 
 // NewFollower follows the instances of a Box, also ones that start later.
-func NewFollower(cluster kontiner.Cluster, box string) *Follower {
-	return &Follower{cluster: cluster, box: box, now: time.Now, seen: map[string]position{}}
+func NewFollower(tenant kontiner.Tenant, box string) *Follower {
+	return &Follower{tenant: tenant, box: box, now: time.Now, seen: map[string]position{}}
 }
 
 // News is what a Follower found.
@@ -114,7 +114,7 @@ func (f *Follower) Next(ctx context.Context, tail int) (News, error) {
 	if f.started {
 		since = min(start.Sub(f.from), longest) + overlap
 	}
-	r, err := GetRecent(ctx, f.cluster, f.box, MaxLines, since)
+	r, err := GetRecent(ctx, f.tenant, f.box, MaxLines, since)
 	if err != nil {
 		return News{}, err
 	}

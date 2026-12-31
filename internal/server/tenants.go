@@ -20,7 +20,7 @@ func (s *Server) tenantRoutes() {
 		environment  = environments + "/{environment}"
 	)
 	s.handle("GET "+tenants, auth.ManageTenants, s.listTenants)
-	s.change("POST "+tenants, auth.ManageTenants, "tenant.create", createTenant)
+	s.change("POST "+tenants, auth.ManageTenants, "tenant.create", s.createTenant)
 	s.handle("GET "+oneTenant, auth.ReadStatus, s.getTenant)
 	s.change("PATCH "+oneTenant, auth.ManageTenants, "tenant.update", updateTenant)
 	s.change("DELETE "+oneTenant, auth.ManageTenants, "tenant.delete", deleteTenant)
@@ -106,12 +106,17 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, _ auth.Key)
 	return nil
 }
 
-func createTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+func (s *Server) createTenant(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	var in named
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
 	t, err := tenant.Create(r.Context(), tx, in.Name, in.DisplayName)
+	if err == nil && s.cluster != nil {
+		// Last. If the transaction fails after it, an empty tenant stays in
+		// Kontiner, and the next request uses it.
+		err = s.cluster.CreateTenant(r.Context(), t.Name)
+	}
 	return result{status: http.StatusCreated, body: t, target: t.Name, tenant: t.Name}, err
 }
 

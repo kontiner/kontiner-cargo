@@ -116,6 +116,10 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 	if err != nil {
 		return nil, nil, err
 	}
+	tenant, err := cluster.Tenant(e.Tenant)
+	if err != nil {
+		return nil, nil, err
+	}
 	list, err := variables(ctx, tx, a.box)
 	if err != nil {
 		return nil, nil, err
@@ -139,7 +143,7 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 		value, secret := v.Value, (*string)(nil)
 		if *v.Secret {
 			ref := newSecret()
-			if _, err := cluster.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{v.Name: []byte(*v.Value)}}); err != nil {
+			if _, err := tenant.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{v.Name: []byte(*v.Value)}}); err != nil {
 				return nil, nil, err
 			}
 			value, secret = nil, &ref
@@ -267,7 +271,11 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) (c
 
 // clean deletes the Secrets of a Box that nothing uses any more, after a
 // deployment succeeded: old values, and those of requests that failed.
-func (h handler) clean(ctx context.Context, deployment string) error {
+func (h handler) clean(ctx context.Context, tenantName, deployment string) error {
+	tenant, err := h.cluster.Tenant(tenantName)
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		var box string
 		var seq int64
@@ -292,7 +300,7 @@ func (h handler) clean(ctx context.Context, deployment string) error {
 		if err != nil {
 			return err
 		}
-		secrets, err := h.cluster.ListSecrets(ctx, box)
+		secrets, err := tenant.ListSecrets(ctx, box)
 		if err != nil {
 			return err
 		}
@@ -302,7 +310,7 @@ func (h handler) clean(ctx context.Context, deployment string) error {
 				inUse = inUse || strings.Contains(m.Manifest, s.Name)
 			}
 			if !inUse {
-				if err := h.cluster.DeleteSecret(ctx, box, s.Name); err != nil {
+				if err := tenant.DeleteSecret(ctx, box, s.Name); err != nil {
 					return err
 				}
 			}
@@ -313,13 +321,13 @@ func (h handler) clean(ctx context.Context, deployment string) error {
 
 // deleteSecrets deletes all Secrets of a Box. Kontiner keeps them when it
 // deletes the Box.
-func (h handler) deleteSecrets(ctx context.Context, box string) error {
-	secrets, err := h.cluster.ListSecrets(ctx, box)
+func deleteSecrets(ctx context.Context, tenant kontiner.Tenant, box string) error {
+	secrets, err := tenant.ListSecrets(ctx, box)
 	if err != nil {
 		return err
 	}
 	for _, s := range secrets {
-		if err := h.cluster.DeleteSecret(ctx, box, s.Name); err != nil {
+		if err := tenant.DeleteSecret(ctx, box, s.Name); err != nil {
 			return err
 		}
 	}

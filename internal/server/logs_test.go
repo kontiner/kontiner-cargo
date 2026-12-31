@@ -55,7 +55,7 @@ func TestLogHistory(t *testing.T) {
 	a := newAppAPI(t)
 	path := logsPath + "/history"
 	wantError(t, a.call("viewer", "GET", path, ""), http.StatusNotImplemented, CodeNoLogHistory)
-	answer := `{"data":{"resultType":"streams","result":[{"stream":{"instance":"i1"},"values":[["1800000000000000000","2027-01-15T08:00:00.000Z stdout: hello"]]}]}}`
+	answer := `{"data":{"resultType":"streams","result":[{"stream":{"instance":"ktn-acme--i1"},"values":[["1800000000000000000","2027-01-15T08:00:00.000Z stdout: hello"]]}]}}`
 	var query string
 	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query = r.URL.Query().Get("query")
@@ -67,7 +67,7 @@ func TestLogHistory(t *testing.T) {
 	defer loki.Close()
 	a.s.history = logs.NewHistory(loki.URL)
 	b := a.want(200, "viewer", "GET", path+"?start=2027-01-15T00:00:00Z&end=2027-01-16T00:00:00%2B07:00&limit=10", "")
-	if !strings.Contains(b, `{"time":"2027-01-15T08:00:00Z","instance":"i1","stream":"stdout","text":"hello"}`) || query != `{box="`+a.box()+`"} | keep instance` {
+	if !strings.Contains(b, `{"time":"2027-01-15T08:00:00Z","instance":"i1","stream":"stdout","text":"hello"}`) || query != `{box="ktn-acme--`+a.box()+`"} | keep instance` {
 		t.Errorf("got %s for %s", b, query)
 	}
 	for _, q := range []string{"start=x", "end=yesterday", "limit=0", "start=2027-01-02T00:00:00Z&end=2027-01-01T00:00:00Z",

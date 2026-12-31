@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
 // History reads the logs that Kontiner sends to Loki, also those of instances
@@ -42,11 +44,12 @@ type Page struct {
 	Next *time.Time `json:"next,omitempty"`
 }
 
-// Get returns the newest lines of a Box from start until just before end,
+// Get returns the newest lines of a Box of a tenant from start until just before end,
 // about limit of them. Lines with the same time are never split between two
 // pages, so a page can be a bit shorter, or longer if very many have one time.
-func (h *History) Get(ctx context.Context, box string, start, end time.Time, limit int) (Page, error) {
-	lines, err := h.query(ctx, box, start, end, limit+1)
+func (h *History) Get(ctx context.Context, tenant, box string, start, end time.Time, limit int) (Page, error) {
+	prefix := kontiner.StoredPrefix(tenant)
+	lines, err := h.query(ctx, prefix, box, start, end, limit+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -59,13 +62,13 @@ func (h *History) Get(ctx context.Context, box string, start, end time.Time, lim
 		next := oldest.Add(1) // the end is not part of a page
 		return Page{lines[newer:], &next}, nil
 	}
-	if lines, err = h.query(ctx, box, oldest, oldest.Add(1), lokiMax); err != nil {
+	if lines, err = h.query(ctx, prefix, box, oldest, oldest.Add(1), lokiMax); err != nil {
 		return Page{}, err
 	}
 	return Page{lines, &oldest}, nil
 }
 
-func (h *History) query(ctx context.Context, box string, start, end time.Time, limit int) ([]Line, error) {
+func (h *History) query(ctx context.Context, prefix, box string, start, end time.Time, limit int) ([]Line, error) {
 	lines := []Line{}
 	if !start.Before(end) {
 		return lines, nil
@@ -75,7 +78,7 @@ func (h *History) query(ctx context.Context, box string, start, end time.Time, l
 		// other labels apart. Then the order of lines with the same time is
 		// lost, such as in a stack trace. So only the instance is kept. Loki
 		// 3.7 still mixes them up if it returns more than 12 lines: K-12.
-		"query":     {"{box=" + strconv.Quote(box) + "} | keep instance"},
+		"query":     {"{box=" + strconv.Quote(prefix+box) + "} | keep instance"},
 		"start":     {strconv.FormatInt(start.UnixNano(), 10)},
 		"end":       {strconv.FormatInt(end.UnixNano(), 10)},
 		"limit":     {strconv.Itoa(limit)},
@@ -120,7 +123,7 @@ func (h *History) query(ctx context.Context, box string, start, end time.Time, l
 				return nil, fmt.Errorf("%w: %w", ErrHistory, err)
 			}
 			stream, text := parse(v[1])
-			lines = append(lines, Line{time.Unix(0, ns).UTC(), s.Stream.Instance, stream, text})
+			lines = append(lines, Line{time.Unix(0, ns).UTC(), strings.TrimPrefix(s.Stream.Instance, prefix), stream, text})
 		}
 	}
 	slices.SortStableFunc(lines, func(a, b Line) int { return a.Time.Compare(b.Time) })

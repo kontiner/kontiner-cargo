@@ -16,6 +16,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
 	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 	"github.com/savana-id/kontiner-cargo/internal/operation"
 	"github.com/savana-id/kontiner-cargo/internal/store"
 )
@@ -154,6 +155,17 @@ func (a *Application) addCurrent(ctx context.Context, db database.DB) error {
 	return err
 }
 
+// newBox names a Box. An operator sees it, so it has the name that people know,
+// or as much of that as fits.
+func newBox(tenant, name string) string {
+	const before = "cargo-"
+	after := "-" + strings.ToLower(rand.Text()[:12])
+	if most := kontiner.MaxName(tenant) - len(before) - len(after); len(name) > most {
+		name = strings.TrimRight(name[:most], "-")
+	}
+	return before + name + after
+}
+
 // Create makes an application. It runs nothing until it is deployed.
 func Create(ctx context.Context, db database.DB, e Environment, name string, s Settings) (Application, error) {
 	if !e.valid() {
@@ -162,8 +174,7 @@ func Create(ctx context.Context, db database.DB, e Environment, name string, s S
 	if err := errors.Join(input.Name(name), s.check()); err != nil {
 		return Application{}, err
 	}
-	// An operator sees this name, so it starts with the one that people know.
-	box := "cargo-" + name + "-" + strings.ToLower(rand.Text()[:12])
+	box := newBox(e.Tenant, name)
 	a, err := one(ctx, db, `INSERT INTO applications
 			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+columns,

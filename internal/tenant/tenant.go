@@ -4,6 +4,7 @@ package tenant
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/savana-id/kontiner-cargo/internal/database"
@@ -49,6 +50,9 @@ func Create(ctx context.Context, db database.DB, name, displayName string) (Tena
 	}
 	if name == "default" {
 		return Tenant{}, input.Error("default is the tenant of Kontiner for Boxes that belong to no customer; choose another name")
+	}
+	if strings.Contains(name, "--") {
+		return Tenant{}, input.Error("the name of a tenant cannot have -- in it")
 	}
 	if _, err := db.Exec(ctx, "INSERT INTO tenant_names (name) VALUES ($1)", name); err != nil {
 		return Tenant{}, store.Inserted(err)

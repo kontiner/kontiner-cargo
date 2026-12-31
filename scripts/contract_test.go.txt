@@ -17,6 +17,7 @@ import (
 
 	"github.com/savana-id/kontiner/internal/agent"
 	"github.com/savana-id/kontiner/internal/ca"
+	kontiner "github.com/savana-id/kontiner/internal/cargokontiner"
 	"github.com/savana-id/kontiner/internal/logbuf"
 	"github.com/savana-id/kontiner/internal/logship"
 	"github.com/savana-id/kontiner/sdk"
@@ -24,14 +25,35 @@ import (
 )
 
 func TestCargoContract(t *testing.T) {
-	kontinertest.Contract(t, startCluster(t).client(t, "cargo", ca.RoleOperator), "shop", "registry.lab.example/web:1")
+	c := startCluster(t)
+	cluster := kontiner.New(c.client(t, "cargo", ca.RolePlatform))
+	kontinertest.Contract(t, cluster, "shop", "registry.lab.example/web:1")
+
+	// An operator can make an empty tenant first, with a quota.
+	green, err := c.client(t, "test", ca.RoleOperator).ForTenant("green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quota := sdk.TenantQuota{Boxes: 3}
+	if _, err := green.SetTenantQuota(t.Context(), quota); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.CreateTenant(t.Context(), "green"); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := green.TenantUsage(t.Context()); err != nil || now.Quota != quota {
+		t.Errorf("the quota is %+v, %v", now, err)
+	}
 }
+
+// stored is what an operator sees before the names of the tenant acme.
+const stored = "ktn-acme--"
 
 // The real program deploys to the real master.
 func TestCargoProgram(t *testing.T) {
 	c := startCluster(t)
 	certs := t.TempDir()
-	cert, key, err := c.m.CA.IssueClient("cargo", ca.RoleOperator)
+	cert, key, err := c.m.CA.IssueClient("cargo", ca.RolePlatform)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +212,7 @@ func TestCargoProgram(t *testing.T) {
 		}
 		return list
 	}
-	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, "cargo-web-") {
+	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, stored+"cargo-web-") {
 		t.Errorf("Boxes: %+v", list)
 	}
 	databases(t, operator, box, want, eventually)
@@ -247,7 +269,7 @@ func logs(t *testing.T, c *cluster_, operator *sdk.Client, box string, get func(
 			return false
 		}
 		for i, want := range [][2]string{{"stderr", "warn: a: b"}, {"stderr", "  indented"}, {"event", "ready"}} {
-			if x := got.Lines[i]; x.Instance != instance || x.Stream != want[0] || x.Text != want[1] {
+			if x := got.Lines[i]; x.Instance != strings.TrimPrefix(instance, stored) || x.Stream != want[0] || x.Text != want[1] {
 				t.Errorf("%s, line %d: got %+v, want %v", what, i, x, want)
 			}
 		}
@@ -312,6 +334,9 @@ func databases(t *testing.T, operator *sdk.Client, application string, want func
 	for _, s := range services {
 		if s.Name == "postgres" {
 			box = s.Box
+			if !strings.HasPrefix(box, stored) {
+				t.Errorf("the Box %s is not in the tenant", box)
+			}
 			if len(s.ShareWith) != 1 || s.ShareWith[0] != application {
 				t.Errorf("shared with %v", s.ShareWith)
 			}

@@ -18,7 +18,7 @@ import (
 
 func (f fixture) tryDatabase(name, application, variable string) error {
 	return pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
-		_, err := CreateDatabase(context.Background(), tx, f.fake, f.env, name, application, variable, DatabaseDefaults)
+		_, err := CreateDatabase(context.Background(), tx, f.all, f.env, name, application, variable, DatabaseDefaults)
 		return err
 	})
 }
@@ -141,7 +141,7 @@ func TestDatabaseVariableIsNotForUsers(t *testing.T) {
 		remove []string
 	}{"set": {[]SetVariable{plain(DefaultVariable, "x")}, nil}, "remove": {nil, []string{DefaultVariable}}} {
 		err := pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
-			_, _, err := ChangeVariables(context.Background(), tx, f.fake, f.env, "web", c.set, c.remove)
+			_, _, err := ChangeVariables(context.Background(), tx, f.all, f.env, "web", c.set, c.remove)
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "belongs to the database main") {

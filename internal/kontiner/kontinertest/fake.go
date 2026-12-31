@@ -11,18 +11,67 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
-// Fake acts as the API of a cluster, as far as Contract checks. It does not
-// validate manifests as Kontiner does.
+// Cluster has a Fake for each tenant.
+type Cluster struct {
+	mu      sync.Mutex
+	tenants map[string]*Fake
+}
+
+// NewCluster returns a cluster without tenants.
+func NewCluster() *Cluster { return &Cluster{tenants: map[string]*Fake{}} }
+
+// Of returns what is in a tenant, which does not have to be made yet.
+func (c *Cluster) Of(name string) *Fake {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tenants[name] == nil {
+		c.tenants[name] = New()
+	}
+	return c.tenants[name]
+}
+
+// Tenant is part of kontiner.Cluster.
+func (c *Cluster) Tenant(name string) (kontiner.Tenant, error) {
+	if name == "" || name == "default" || len(name) > 32 || strings.Contains(name, "--") {
+		return nil, sdk.ErrInvalid
+	}
+	return c.Of(name), nil
+}
+
+// CreateTenant is part of kontiner.Cluster.
+func (c *Cluster) CreateTenant(_ context.Context, name string) error {
+	if _, err := c.Tenant(name); err != nil {
+		return err
+	}
+	f := c.Of(name)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if len(f.boxes)+len(f.volumes) > 0 {
+		return kontiner.ErrTenantInUse
+	}
+	f.made = true
+	return nil
+}
+
+// Fake acts as the API of a cluster for one tenant, as far as Contract checks.
+// It does not validate manifests as Kontiner does.
 type Fake struct {
-	mu sync.Mutex
+	mu   sync.Mutex
+	made bool
 	// hold keeps new operations running until Finish.
 	hold       bool
 	err        error
@@ -45,7 +94,7 @@ type request struct {
 	result sdk.Result
 }
 
-// New returns an empty cluster, in which every operation succeeds at once.
+// New returns an empty tenant, in which every operation succeeds at once.
 func New() *Fake {
 	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
 		secrets: map[string]map[string]map[string][]byte{}, logs: map[string]*sdk.Logs{}}
@@ -80,12 +129,15 @@ func (f *Fake) SetVolumes(volumes ...sdk.Volume) {
 	f.volumes = volumes
 }
 
-// ListVolumes is part of kontiner.Cluster.
+// ListVolumes is part of kontiner.Tenant.
 func (f *Fake) ListVolumes(context.Context) ([]sdk.Volume, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.volumes), f.err
 }
+
+// Made reports whether Kontiner has the tenant.
+func (f *Fake) Made() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.made }
 
 // Boxes returns the names of the Boxes, sorted.
 func (f *Fake) Boxes() []string {
@@ -176,13 +228,14 @@ func (f *Fake) begin(name, key, what string) (r *request, done bool, err error) 
 	return r, false, nil
 }
 
-// Apply is part of kontiner.Cluster.
+// Apply is part of kontiner.Tenant.
 func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
 	}
+	f.made = true
 	b, err := parse(manifest)
 	if err != nil {
 		return nil, err
@@ -213,7 +266,7 @@ func (f *Fake) Apply(_ context.Context, manifest []byte, o sdk.ApplyOptions) (*s
 	return &out, nil
 }
 
-// OperationResult is part of kontiner.Cluster.
+// OperationResult is part of kontiner.Tenant.
 func (f *Fake) OperationResult(_ context.Context, id string) (*sdk.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -228,7 +281,7 @@ func (f *Fake) OperationResult(_ context.Context, id string) (*sdk.Result, error
 	return &out, nil
 }
 
-// GetBox is part of kontiner.Cluster.
+// GetBox is part of kontiner.Tenant.
 func (f *Fake) GetBox(_ context.Context, name string) (*sdk.Box, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -243,7 +296,7 @@ func (f *Fake) GetBox(_ context.Context, name string) (*sdk.Box, error) {
 	return &out, nil
 }
 
-// DeleteBox is part of kontiner.Cluster.
+// DeleteBox is part of kontiner.Tenant.
 func (f *Fake) DeleteBox(_ context.Context, name string, o sdk.ActionOptions) (*sdk.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -270,13 +323,14 @@ func (f *Fake) DeleteBox(_ context.Context, name string, o sdk.ActionOptions) (*
 	return &out, nil
 }
 
-// PutSecret is part of kontiner.Cluster. It starts no rollout.
+// PutSecret is part of kontiner.Tenant. It starts no rollout.
 func (f *Fake) PutSecret(_ context.Context, box, name string, u sdk.SecretUpdate) (sdk.SecretMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return sdk.SecretMetadata{}, f.err
 	}
+	f.made = true
 	if len(u.Values) == 0 {
 		return sdk.SecretMetadata{}, apiError(http.StatusBadRequest, "invalid", "invalid Secret keys or source version")
 	}
@@ -287,7 +341,7 @@ func (f *Fake) PutSecret(_ context.Context, box, name string, u sdk.SecretUpdate
 	return sdk.SecretMetadata{Name: name, Keys: slices.Sorted(maps.Keys(u.Values))}, nil
 }
 
-// ListSecrets is part of kontiner.Cluster.
+// ListSecrets is part of kontiner.Tenant.
 func (f *Fake) ListSecrets(_ context.Context, box string) ([]sdk.SecretMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -301,7 +355,7 @@ func (f *Fake) ListSecrets(_ context.Context, box string) ([]sdk.SecretMetadata,
 	return list, nil
 }
 
-// DeleteSecret is part of kontiner.Cluster.
+// DeleteSecret is part of kontiner.Tenant.
 func (f *Fake) DeleteSecret(_ context.Context, box, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -350,7 +404,7 @@ func (f *Fake) logsOf(box, instance string) *sdk.Logs {
 	return f.logs[box]
 }
 
-// Logs is part of kontiner.Cluster.
+// Logs is part of kontiner.Tenant.
 func (f *Fake) Logs(_ context.Context, o sdk.LogOptions) (*sdk.Logs, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

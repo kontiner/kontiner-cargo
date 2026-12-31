@@ -27,7 +27,8 @@ type api struct {
 	db      *pgxpool.Pool
 	keys    map[string]string // such as "platform", "owner", or "other-owner"
 	logs    *bytes.Buffer
-	cluster *kontinertest.Fake
+	all     *kontinertest.Cluster
+	cluster *kontinertest.Fake // the tenant acme in it
 }
 
 func newAPI(t *testing.T) *api {
@@ -44,8 +45,9 @@ func newAPI(t *testing.T) *api {
 		}
 	}
 	keys := auth.NewKeys(db)
-	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, cluster: kontinertest.New()}
-	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.cluster, nil, nil, nil)
+	a := &api{T: t, db: db, keys: map[string]string{}, logs: &bytes.Buffer{}, all: kontinertest.NewCluster()}
+	a.cluster = a.all.Of("acme")
+	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, a.all, nil, nil, nil)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

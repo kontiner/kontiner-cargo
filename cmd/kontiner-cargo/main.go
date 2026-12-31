@@ -58,9 +58,11 @@ func run() error {
 	if cfg.KontinerURL == "" {
 		log.Warn("no Kontiner cluster is set, so nothing can be deployed")
 	} else {
-		if cluster, err = kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
+		client, err := kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts)
+		if err != nil {
 			return err
 		}
+		cluster = kontiner.New(client)
 	}
 
 	var history *logs.History

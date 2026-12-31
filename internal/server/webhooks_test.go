@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,7 +63,7 @@ func TestEvents(t *testing.T) {
 	a := newAppAPI(t)
 	log := slog.New(slog.DiscardHandler)
 	ctx, cancel := context.WithCancel(context.Background())
-	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.cluster, nil))
+	w := operation.NewWorker(a.db, log, application.Handlers(a.db, log, a.all, nil))
 	w.Finished, w.Poll = application.Finished, 20*time.Millisecond
 	done := make(chan struct{})
 	go func() { defer close(done); w.Run(ctx) }()
@@ -113,7 +114,7 @@ func TestEvents(t *testing.T) {
 	check := func(volumes ...sdk.Volume) []map[string]any {
 		t.Helper()
 		a.cluster.SetVolumes(volumes...)
-		if err := application.CheckVolumes(ctx, a.db, a.cluster); err != nil {
+		if err := application.CheckVolumes(ctx, a.db, a.all); err != nil {
 			t.Fatal(err)
 		}
 		return slices.DeleteFunc(a.events(), func(e map[string]any) bool { return e["type"] != application.VolumeAlmostFull })
@@ -148,5 +149,30 @@ func TestEvents(t *testing.T) {
 	full.Usage.LimitBytes = &limit
 	if list := check(full); len(list) != 1 {
 		t.Errorf("full again: %v", list)
+	}
+
+	// Another tenant has one too, and Kontiner has a problem with the first.
+	if _, err := a.db.Exec(ctx, `WITH p AS (INSERT INTO projects (tenant, name) VALUES ('other', 'shop')),
+			e AS (INSERT INTO environments (tenant, project, name) VALUES ('other', 'shop', 'production')),
+			a AS (INSERT INTO applications (tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib)
+				SELECT 'other', project, environment, name, 'other-app', port, health_path, replicas, cpu_millis, memory_mib, storage_mib FROM applications),
+			o AS (INSERT INTO operations (id, tenant, kind, target, input) VALUES ('op_other', 'other', 'x', 'x', '{}'))
+		INSERT INTO databases (box, tenant, project, environment, name, application, variable, secret, secret_size, storage_gib, memory_mib, cpu_millis, operation)
+			SELECT 'other-db', 'other', project, environment, name, 'other-app', variable, 'other', secret_size, storage_gib, memory_mib, cpu_millis, 'op_other' FROM databases`); err != nil {
+		t.Fatal(err)
+	}
+	theirs := used(900)
+	theirs.Name = "other-db"
+	a.all.Of("other").SetVolumes(theirs)
+	a.cluster.Fail(&sdk.APIError{Status: 500, Message: "no"})
+	if err := application.CheckVolumes(ctx, a.db, a.all); err == nil || !strings.Contains(err.Error(), "acme") {
+		t.Errorf("got %v", err)
+	}
+	found := slices.ContainsFunc(a.events(), func(e map[string]any) bool {
+		d, _ := e["data"].(map[string]any)
+		return e["type"] == application.VolumeAlmostFull && d["tenant"] == "other"
+	})
+	if !found {
+		t.Error("the problem of one tenant hides the volume of another")
 	}
 }

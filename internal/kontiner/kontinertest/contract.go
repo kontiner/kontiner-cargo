@@ -9,24 +9,30 @@ import (
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-cargo/internal/kontiner"
 )
 
-// Contract checks what Kontiner Cargo relies on. It runs against Fake in every
-// test, and can run against a real cluster, so that the two stay the same. It
-// makes a Box with this name, which must not exist, and deletes it.
-func Contract(t *testing.T, c interface {
-	Apply(context.Context, []byte, sdk.ApplyOptions) (*sdk.Result, error)
-	OperationResult(context.Context, string) (*sdk.Result, error)
-	GetBox(context.Context, string) (*sdk.Box, error)
-	DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk.Result, error)
-	PutSecret(context.Context, string, string, sdk.SecretUpdate) (sdk.SecretMetadata, error)
-	ListSecrets(context.Context, string) ([]sdk.SecretMetadata, error)
-	DeleteSecret(context.Context, string, string) error
-	Logs(context.Context, sdk.LogOptions) (*sdk.Logs, error)
-	ListVolumes(context.Context) ([]sdk.Volume, error)
-}, name, image string) {
+// Contract checks what Kontiner Cargo relies on. It runs against Cluster in
+// every test, and can run against a real one, so that the two stay the same.
+// The tenants red and blue must not exist. It makes a Box with this name in red.
+func Contract(t *testing.T, cluster kontiner.Cluster, name, image string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	tenant := func(name string) kontiner.Tenant {
+		t.Helper()
+		c, err := cluster.Tenant(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	for _, name := range []string{"", "default", "a--b", strings.Repeat("a", 33)} {
+		if _, err := cluster.Tenant(name); !errors.Is(err, sdk.ErrInvalid) {
+			t.Errorf("tenant %q: %v", name, err)
+		}
+	}
+	c := tenant("red")             // not made before the first Secret
 	run := sdk.NewIdempotencyKey() // so that the keys are new on a real cluster
 	manifest := func(replicas string) []byte {
 		return []byte(strings.NewReplacer("NAME", name, "IMAGE", image, "REPLICAS", replicas).Replace(`apiVersion: kontiner.io/v1alpha1
@@ -87,7 +93,13 @@ spec:
 	_, err = c.Apply(ctx, []byte("kind: Nothing\n"), sdk.ApplyOptions{})
 	wantErr("apply nonsense", err, sdk.ErrInvalid)
 
-	if _, err := c.ListVolumes(ctx); err != nil {
+	if list, err := c.ListVolumes(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("volumes of a missing tenant: %+v, %v", list, err)
+	}
+	if list, err := c.ListSecrets(ctx, name); err != nil || len(list) != 0 {
+		t.Fatalf("Secrets of a missing tenant: %+v, %v", list, err)
+	}
+	if err := c.DeleteSecret(ctx, name, "a"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,6 +139,30 @@ spec:
 	if b.Revision != first.Revision || len(b.Workloads) != 1 || b.Workloads[0].Replicas != 1 || b.Workloads[0].Image != image {
 		t.Fatalf("the Box: %+v", b)
 	}
+
+	// Another tenant has nothing of it, and can use the same names.
+	wantErr("make a tenant that is in use", cluster.CreateTenant(ctx, "red"), kontiner.ErrTenantInUse)
+	for range 2 {
+		if err := cluster.CreateTenant(ctx, "blue"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blue := tenant("blue")
+	_, err = blue.GetBox(ctx, name)
+	wantErr("get a Box of another tenant", err, sdk.ErrNotFound)
+	_, err = blue.OperationResult(ctx, first.OperationID)
+	wantErr("get an operation of another tenant", err, sdk.ErrNotFound)
+	_, err = blue.Logs(ctx, sdk.LogOptions{Box: name})
+	wantErr("logs of another tenant", err, sdk.ErrNotFound)
+	_, err = blue.DeleteBox(ctx, name, sdk.ActionOptions{IdempotencyKey: run + "blue"})
+	wantErr("delete a Box of another tenant", err, sdk.ErrNotFound)
+	if list, err := blue.ListSecrets(ctx, name); err != nil || len(list) != 0 {
+		t.Fatalf("Secrets of another tenant: %+v, %v", list, err)
+	}
+	if err := blue.DeleteSecret(ctx, name, "a"); err != nil {
+		t.Fatal(err)
+	}
+	secrets("a=KEY", "b=KEY")
 
 	// A new account to pull changes nothing that runs: see the revisions below.
 	if _, err := c.PutSecret(ctx, name, "a", sdk.SecretUpdate{Values: map[string][]byte{"KEY": []byte("new")}}); err != nil {
