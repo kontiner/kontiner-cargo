@@ -90,13 +90,13 @@ This needs the GitHub App. In Harbor:
 - **Set the default storage quota of a project.** Every new tenant gets that one. Builds may not push to a project without a quota, and the log says so.
 - **Check how long its tokens live**, with "Token Expiration" in the system settings, 30 minutes by default. What a build or worker got from Harbor still works for that long after its account is deleted.
 
-- **Turn on garbage collection**, for example every night. Without it, deleted images still use the disk.
+- **Turn on garbage collection**, for example every night. Without it, deleted images still use the disk. Leave "delete untagged artifacts" off: a build that is run again takes the tag from an image that can still be needed.
 
 Old images are deleted every hour. For each application, these stay: the last five that worked, the one in use, those of the last deployment and of the ones that wait, and those of its last five builds. Everything that was pushed in the last 24 hours stays too. This holds for the whole project of a tenant, also for images that a customer pushed under another name. When a tenant is deleted, its project is deleted, unless it was in Harbor before Kontiner Cargo used it.
 
 Each application pulls with an account of its own, which can only pull from its tenant's project. It is a Secret in the Box of the application, and is replaced every 30 days without a restart. It ends by itself after 90 days: if Kontiner Cargo does not run for two months, applications can no longer start on a node that does not have their image. So do not sign in the workers to this registry with `kt worker registry-login`: then every Box on them could pull the images of all tenants.
 
-This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0.
+This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0. [TRIAL.md](TRIAL.md) says how to try it, with GitHub and Kontiner.
 
 ### Builds from GitHub
 
