@@ -173,3 +173,27 @@ func TestWithoutACluster(t *testing.T) {
 		wantError(t, a.call("owner", c[0], c[1], c[2]), http.StatusServiceUnavailable, CodeKontinerUnavailable)
 	}
 }
+
+func TestURLOfAnApplication(t *testing.T) {
+	a := newAppAPI(t)
+	if b := a.want(200, "viewer", "GET", appsPath+"/web", ""); strings.Contains(b, `"url"`) {
+		t.Errorf("without a domain: %s", b)
+	}
+	if err := application.SetDomain(t.Context(), a.db, "apps.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	const want = `"url":"https://shop-web.apps.example.com"`
+	for what, b := range map[string]string{
+		"get":    a.want(200, "viewer", "GET", appsPath+"/web", ""),
+		"list":   a.want(200, "viewer", "GET", appsPath, ""),
+		"change": a.want(200, "owner", "PATCH", appsPath+"/web", `{"port":3000}`),
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("%s: got %s", what, b)
+		}
+	}
+	if b := a.want(201, "owner", "POST", appsPath, `{"name":"api"}`); !strings.Contains(b, `"url":"https://shop-api.apps.example.com"`) {
+		t.Errorf("make: got %s", b)
+	}
+	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"url":"https://bank.apps.example.com"}`), http.StatusBadRequest, CodeInvalidRequest)
+}

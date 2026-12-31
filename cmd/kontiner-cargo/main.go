@@ -55,6 +55,13 @@ func run() error {
 		return platformKey(ctx, db, args[1:], os.Stdout, os.Stderr)
 	}
 
+	if err := application.SetDomain(ctx, db, cfg.AppsDomain); err != nil {
+		return err
+	}
+	if cfg.AppsDomain == "" {
+		log.Warn("no domain is set, so applications cannot be reached from the internet")
+	}
+
 	var cluster *link.Cluster
 	if cfg.KontinerURL == "" {
 		log.Warn("no Kontiner cluster is set, so nothing can be deployed")

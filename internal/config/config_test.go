@@ -31,12 +31,13 @@ func TestSettings(t *testing.T) {
 		"KONTINER_CARGO_KONTINER_URL":   "https://k:6443",
 		"KONTINER_CARGO_KONTINER_CERTS": "/certs",
 		"KONTINER_CARGO_LOKI_URL":       "http://10.0.0.5:30310",
+		"KONTINER_CARGO_APPS_DOMAIN":    "apps.example.com",
 		"KONTINER_CARGO_STOP_TIMEOUT":   "5s",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs", LokiURL: "http://10.0.0.5:30310",
+	if want := (Config{Listen: "127.0.0.1:9000", DatabaseURL: "postgres://db/x", KontinerURL: "https://k:6443", KontinerCerts: "/certs", AppsDomain: "apps.example.com", LokiURL: "http://10.0.0.5:30310",
 		WebhookURL: "https://example.com/hook", WebhookSecret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", LogLevel: slog.LevelDebug, StopTimeout: 5 * time.Second}); c != want {
 		t.Errorf("got %+v, want %+v", c, want)
 	}
@@ -49,6 +50,7 @@ func TestEveryWrongSettingIsNamed(t *testing.T) {
 		"KONTINER_CARGO_LOG_LEVEL":      "loud",
 		"KONTINER_CARGO_WEBHOOK_URL":    "https://10.0.0.1/hook",
 		"KONTINER_CARGO_WEBHOOK_SECRET": "",
+		"KONTINER_CARGO_APPS_DOMAIN":    "*.example.com",
 		"KONTINER_CARGO_STOP_TIMEOUT":   "-1s",
 	}
 	_, err := Load(env(bad))

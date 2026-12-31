@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/savana-id/kontiner-cargo/internal/application"
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/registry"
 	"github.com/savana-id/kontiner-cargo/internal/webhook"
@@ -24,6 +25,9 @@ type Config struct {
 	// KontinerURL is the address of the API of Kontiner, and KontinerCerts the
 	// directory with ca.crt, tls.crt, and tls.key for it. Both or none are set.
 	KontinerURL, KontinerCerts string
+	// AppsDomain is the domain that every application gets a subdomain of, or
+	// empty.
+	AppsDomain string
 	// LokiURL is the address of the Loki of the cluster, if it has one.
 	LokiURL string
 	// WebhookURL is the address of the website that is told about events, and
@@ -65,6 +69,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.KontinerURL == "" && c.KontinerCerts != "" {
 		bad("KONTINER_CARGO_KONTINER_URL", errors.New("must be set with KONTINER_CARGO_KONTINER_CERTS"))
+	}
+	if c.AppsDomain = getenv("KONTINER_CARGO_APPS_DOMAIN"); c.AppsDomain != "" {
+		if err := application.CheckDomain(c.AppsDomain); err != nil {
+			bad("KONTINER_CARGO_APPS_DOMAIN", err)
+		}
 	}
 	if c.LokiURL = getenv("KONTINER_CARGO_LOKI_URL"); c.LokiURL != "" {
 		u, err := url.Parse(c.LokiURL)

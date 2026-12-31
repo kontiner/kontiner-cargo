@@ -20,6 +20,7 @@ bin/kontiner-cargo       # serves on port 8080
 | `KONTINER_CARGO_DATABASE_URL` | none, required | PostgreSQL, such as `postgres://user:password@host/name` |
 | `KONTINER_CARGO_KONTINER_URL` | none | The API of Kontiner, such as `https://10.0.0.5:6443` |
 | `KONTINER_CARGO_KONTINER_CERTS` | none | Directory with `ca.crt`, `tls.crt`, and `tls.key` for it, with the role `platform` (Kontiner v0.1.80 or newer). A renewed certificate is used without a restart |
+| `KONTINER_CARGO_APPS_DOMAIN` | none | Every application gets a [subdomain](#subdomains) of it, such as `apps.example.com` |
 | `KONTINER_CARGO_LOKI_URL` | none | The Loki of the cluster, for older logs, such as `http://10.0.0.5:30310` after `kt setup monitoring` |
 | `KONTINER_CARGO_WEBHOOK_URL` | none | The address of the website that is told about events, such as `https://example.com/webhooks`. Only HTTPS, and not in a private network |
 | `KONTINER_CARGO_WEBHOOK_SECRET` | none | Signs the events. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
@@ -52,6 +53,24 @@ Tenants from before this version, or from before Kontiner Cargo got another clus
 ```sh
 curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:8080/v1/tenants/acme/cluster
 ```
+
+### Subdomains
+
+With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the application `web` of the project `shop` is at `https://shop-web.apps.example.com`, which the API gives as `url`. If that is taken, it gets a random part. Everyone can open it, so an application that is not public needs a login of its own.
+
+**Use a domain only for this**, and not one of your website or its parent. All customers share it, and an application can set cookies for the whole domain. Ask for it to be added to the [Public Suffix List](https://publicsuffix.org) before customers who do not know each other use it: then browsers keep them apart.
+
+Do this in the cluster before you set the domain:
+
+1. Install the entrance with `kt setup traefik`, on ports 80 and 443.
+2. Point the DNS name `*.apps.example.com` at its node.
+3. Get the wildcard certificate with `scripts/renew-wildcard.sh` of Kontiner, every day ([guide](https://github.com/savana-id/kontiner/blob/main/docs/tenants.md#wildcard-https)).
+
+A deployment succeeds only when the entrance has its address. If the entrance is missing or down, deployments fail after 10 minutes, and what ran before stays.
+
+**Open one application yourself after that.** Without the certificate, deployments succeed but browsers warn, and Kontiner Cargo does not see it. A new domain, or none, is used by each application from its next deployment on. The old addresses then stop.
+
+A subdomain stays with its tenant when the application is deleted, so that no other customer gets its visitors.
 
 ### Quotas
 

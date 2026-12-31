@@ -92,6 +92,8 @@ func (s Settings) check() error {
 // Application is one program of a customer.
 type Application struct {
 	Name string `json:"name"`
+	// URL is empty without a domain, and works from the first deployment on.
+	URL string `json:"url,omitempty"`
 	Settings
 	// AutomaticDeploys is false after a rollback, until it is turned on.
 	AutomaticDeploys bool `json:"automaticDeploys"`
@@ -104,6 +106,8 @@ type Application struct {
 
 	box          string
 	privateImage bool
+	subdomain    string
+	domain       string
 }
 
 // Deployment is one version of an application.
@@ -121,7 +125,7 @@ type Deployment struct {
 }
 
 const (
-	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box, private_image"
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), '')"
 	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
 
 	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.rollback_to, d.created_at, o.finished_at
@@ -131,7 +135,8 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain)
+	a.setURL()
 	return a, err
 }
 
@@ -184,7 +189,10 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 	if err != nil {
 		return a, store.Inserted(err)
 	}
-	return a, fits(ctx, db, cluster, e.Tenant, box, s.need())
+	if err := fits(ctx, db, cluster, e.Tenant, box, s.need()); err != nil {
+		return a, err
+	}
+	return giveSubdomain(ctx, db, e, a)
 }
 
 // List returns the applications of an environment, by name.
@@ -326,6 +334,11 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image,
 		return Deployment{}, err
 	}
 	vars = slices.DeleteFunc(vars, func(v Variable) bool { return v.pending })
+	if a.subdomain == "" { // it was made by an older version
+		if a, err = giveSubdomain(ctx, tx, e, a); err != nil {
+			return Deployment{}, err
+		}
+	}
 	manifest, err := manifest(a, image, vars)
 	if err != nil {
 		return Deployment{}, err
