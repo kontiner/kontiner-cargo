@@ -99,7 +99,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
 
 ## Stage 2: changes in Kontiner
 
-This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending.
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Merge and live cluster verification are still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. **Do not merge it before K-15, K-16 and K-17.**
 
 - [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
 - [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
@@ -108,7 +108,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
     - Keep existing storage keys for default. Qualify other tenants’ keys and test identical names across tenants.
   - [x] **K-3.2 [CHATGPT]** When does the work on tenants start: after Kontiner's long run, as its plan recommends, or now?
     - Implementation started in a separate worktree to preserve the long-run baseline.
-- [x] **K-4 Tenants: network.** No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
+- [~] **K-4 Tenants: network.** Built; waits for K-15 and K-16. No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
 - [x] **K-5 Tenants: quotas.** *Needs: K-3.*
 - [x] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/savana-id/kontiner/pull/113)). *Needs: K-3.*
 - [x] **K-7 Labels on a Box.** For project and environment. Labels are stored with each revision. *Needs: nothing.*
@@ -120,12 +120,19 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [x] **K-12 Order of lines in Loki.** Loki 3.7.0 returns lines with the same time in another order when an answer has more than 12 lines, also with the settings of `kt setup monitoring`. Kontiner records milliseconds, so this mixes up stack traces. Send each line with its own time: add one nanosecond for each further line in the same millisecond. *Needs: nothing.*
 - [x] **K-11 Box limits in the Go SDK.** The SDK now has `GetBoxLimits` and `SetBoxLimits`. *Needs: nothing.*
 - [x] **K-13 Delete a volume.** In the API and the Go SDK, refused while a Box uses it. Deletion is asynchronous and the name stays reserved. *Needs: nothing.*
-- [x] **K-14 Images in the cache of a worker.** Workers verify registry access with the tenant Box’s own credentials or anonymous access before reusing a cached image. *Needs: nothing.*
+- [~] **K-14 Images in the cache of a worker.** Built; waits for K-17. Workers verify registry access with the tenant Box’s own credentials or anonymous access before reusing a cached image. *Needs: nothing.*
+- [ ] **K-15 A tenant reaches its worker over IPv6.** The rules for tenants in `internal/podnet/host.go` match IPv4 only. Seen with the real rules in a network namespace: a tenant's instance opened a TCP connection to the worker's link-local address on the bridge, so it reaches every service there that listens on IPv6, such as SSH. Over IPv4 it was blocked. Drop IPv6 that comes in from the bridge in the `input` chain; one such rule closed it in the same test. Add a live test. *Needs: nothing.*
+- [ ] **K-16 A tenant reaches the platform's own public addresses.** Only private ranges and the addresses of other workers are blocked. A master, registry or database with a public address can be reached, and the connection comes from the worker's address, so a firewall that trusts the workers lets it in. Block a list of addresses that the operator sets, and always the masters. *Needs: nothing.*
+  - [ ] **K-16.1 [CHATGPT]** Must a tenant's application reach the registry or the public API of Kontiner Cargo by its public address? Assumed: only through the public HTTPS entrance on port 443, so all other ports of these addresses are blocked. Image pulls are not affected, since the worker makes them.
+- [ ] **K-17 Applications do not start again while the registry is down.** Each start now asks the registry, also for an image that is in the cache, and also in the tenant `default`. Before, a cached image started without it. If the registry fails, an application that crashes or a worker that restarts stays down until it is back. *Needs: nothing.*
+  - [ ] **K-17.1 [CHATGPT]** When may a cached image start without asking the registry? Assumed: in `default` always, as before; for another tenant if the registry cannot be reached and this Box has already been allowed that image on this worker. A refusal by the registry always counts.
+- [ ] **K-18 A tenant can open a port on every worker.** `type: NodePort`, also with a chosen port, is accepted in a tenant's manifest. This goes around the HTTPS entrance and takes ports from others. Refuse it for tenants. Kontiner Cargo does not use it. *Needs: nothing.*
+- [ ] **K-19 Internal names in the answers for a tenant.** Names of volumes come back as `ktn-TENANT--NAME` from a Box, an apply and its result, and an operation shows it in `target` and `ref`. A client that sends such a name back gets an error. Remove the prefix everywhere, with a test. *Needs: nothing.*
 - [~] **K-10 Describe the portal as a tool for operators.** Updated Kontiner’s `docs/portal.md`. The portal README and GitHub description remain open. *Needs: nothing.*
 
 ## Stage 3: the first version
 
-- [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. *Needs: CARGO-9, K-3, K-4.*
+- [ ] **CARGO-20 Tenants in Kontiner.** Use the Platform role instead of the operator certificate, and create each tenant in Kontiner too. The Platform role cannot list volumes of the whole cluster, so the check for almost full volumes must ask per tenant. *Needs: CARGO-9, K-3, K-4, K-17, K-19.*
 - [ ] **CARGO-21 Quotas and limits.** The platform key sets the quota; an owner key sets limits within it; a developer key cannot raise them. The API says what is used and what is left, also how full each volume is. CPU counts with its full limit. *Needs: CARGO-20, K-5, K-11.*
 - [ ] **CARGO-22 A subdomain with HTTPS** for every application. *Needs: CARGO-20, K-6, K-9.*
 - [ ] **CARGO-23 Install.** An image and a manifest for the system Box `plugin-kontiner-cargo`, with its database, a backup, its own certificate from a Secret, and a guide. The plain HTTP port is open only to Traefik and health checks. The guide says to restart Kontiner Cargo before the old certificate is revoked: a new certificate is used for new connections, but an open one keeps the old certificate. *Needs: CARGO-20.*
