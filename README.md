@@ -81,10 +81,15 @@ Builds push to a [Harbor](https://goharbor.io), where each tenant gets a project
 |---|---|
 | `KONTINER_CARGO_URL` | The address of Kontiner Cargo on the internet, such as `https://cargo.example.com`. Tokens of builds are made for it |
 | `KONTINER_CARGO_HARBOR_URL` | Such as `https://registry.example.com` |
-| `KONTINER_CARGO_HARBOR_USER` | A system robot that may create projects, and in all projects create and delete robots, and push and pull repositories |
+| `KONTINER_CARGO_HARBOR_USER` | A system robot that may create projects, and in all projects read the project and its quota, create and delete robots, and push and pull repositories |
 | `KONTINER_CARGO_HARBOR_PASSWORD` | |
 
-This needs the GitHub App. In Harbor, set the default storage quota of a project: every tenant gets that one. On every worker, sign in with another robot that can only pull: `kt worker registry-login registry.example.com --username NAME --password-stdin`.
+This needs the GitHub App. In Harbor:
+
+- **Set the default storage quota of a project.** Every new tenant gets that one. Builds may not push to a project without a quota, and the log says so.
+- **Check how long its tokens live**, with "Token Expiration" in the system settings, 30 minutes by default. What a build or worker got from Harbor still works for that long after its account is deleted.
+
+Each application pulls with an account of its own, which can only pull from its tenant's project. It is a Secret in the Box of the application, and is replaced every 30 days without a restart. It ends by itself after 90 days: if Kontiner Cargo does not run for two months, applications can no longer start on a node that does not have their image. So do not sign in the workers to this registry with `kt worker registry-login`: then every Box on them could pull the images of all tenants.
 
 This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0.
 

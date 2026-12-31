@@ -166,6 +166,11 @@ func (s *Server) deploy(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) 
 		return result{}, err
 	}
 	name := r.PathValue("application")
+	if s.registry.Has(in.Image) {
+		if err := application.UsePrivateImages(r.Context(), tx, environmentOf(r), name); err != nil {
+			return result{}, err
+		}
+	}
 	d, err := application.Deploy(r.Context(), tx, environmentOf(r), name, in.Image)
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, name)}, err
 }

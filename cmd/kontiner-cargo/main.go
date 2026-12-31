@@ -54,14 +54,12 @@ func run() error {
 	}
 
 	var cluster kontiner.Cluster
-	var handlers map[string]operation.Handler
 	if cfg.KontinerURL == "" {
 		log.Warn("no Kontiner cluster is set, so nothing can be deployed")
 	} else {
 		if cluster, err = kontiner.Connect(cfg.KontinerURL, cfg.KontinerCerts); err != nil {
 			return err
 		}
-		handlers = application.Handlers(db, log, cluster)
 	}
 
 	var history *logs.History
@@ -76,8 +74,24 @@ func run() error {
 		}
 	}
 
+	var images *registry.Registry
+	var preparePull func(context.Context, string) error
+	if cfg.Registry != (registry.Settings{}) {
+		if images, err = registry.New(db, log, app, cluster, cfg.Registry); err != nil {
+			return err
+		}
+		preparePull = images.PreparePull
+	}
+
+	handlers := map[string]operation.Handler{}
+	if cluster != nil {
+		handlers = application.Handlers(db, log, cluster, preparePull)
+	}
 	worker := operation.NewWorker(db, log, handlers)
 	background := []func(context.Context){worker.Run}
+	if images != nil {
+		background = append(background, images.Run)
+	}
 	if cfg.WebhookURL != "" {
 		sender, err := webhook.NewSender(db, log, cfg.WebhookURL, cfg.WebhookSecret)
 		if err != nil {
@@ -88,14 +102,6 @@ func run() error {
 		if cluster != nil {
 			background = append(background, func(ctx context.Context) { application.WatchVolumes(ctx, db, log, cluster) })
 		}
-	}
-
-	var images *registry.Registry
-	if cfg.Registry != (registry.Settings{}) {
-		if images, err = registry.New(db, log, app, cfg.Registry); err != nil {
-			return err
-		}
-		background = append(background, images.Run)
 	}
 
 	l, err := net.Listen("tcp", cfg.Listen)
