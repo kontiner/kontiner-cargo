@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"time"
 )
 
@@ -19,6 +20,8 @@ type Config struct {
 	// KontinerURL is the address of the API of Kontiner, and KontinerCerts the
 	// directory with ca.crt, tls.crt, and tls.key for it. Both or none are set.
 	KontinerURL, KontinerCerts string
+	// LokiURL is the address of the Loki of the cluster, if it has one.
+	LokiURL string
 	// LogLevel is the lowest level that is logged.
 	LogLevel slog.Level
 	// StopTimeout is how long requests may take to finish when the program
@@ -50,6 +53,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.KontinerURL == "" && c.KontinerCerts != "" {
 		bad("KONTINER_CARGO_KONTINER_URL", errors.New("must be set with KONTINER_CARGO_KONTINER_CERTS"))
+	}
+	if c.LokiURL = getenv("KONTINER_CARGO_LOKI_URL"); c.LokiURL != "" {
+		u, err := url.Parse(c.LokiURL)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			// Without the value, which can have a password.
+			bad("KONTINER_CARGO_LOKI_URL", errors.New("must be like http://10.0.0.5:30310, without a user, query, or fragment"))
+		}
 	}
 	if v := getenv("KONTINER_CARGO_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {

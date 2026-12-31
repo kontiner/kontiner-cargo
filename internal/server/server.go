@@ -16,6 +16,7 @@ import (
 
 	"github.com/savana-id/kontiner-cargo/internal/auth"
 	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/savana-id/kontiner-cargo/internal/logs"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -29,12 +30,19 @@ type Server struct {
 	keys     *auth.Keys
 	routes   map[string]auth.Action // the patterns that need a key
 	stopping atomic.Bool
+	stop     chan struct{} // closed with stopping, to end streams
+
+	history *logs.History
+	streams streams
+	logPoll time.Duration // between two looks for new lines
 }
 
 // New returns a server with all routes. It takes requests while the
 // database answers. Without a cluster it is nil, and nothing can be deployed.
-func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster) *Server {
-	s := &Server{log: log, db: db, cluster: cluster, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{}}
+// Without a Loki, history is nil.
+func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster, history *logs.History) *Server {
+	s := &Server{log: log, db: db, cluster: cluster, keys: auth.NewKeys(db), mux: http.NewServeMux(), routes: map[string]auth.Action{},
+		stop: make(chan struct{}), history: history, logPoll: 2 * time.Second}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -55,6 +63,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, cluster kontiner.Cluster) *Server {
 	s.mux.HandleFunc("GET /openapi.yaml", serveOpenAPI)
 	s.tenantRoutes()
 	s.applicationRoutes()
+	s.logRoutes()
 	s.keyRoutes()
 	s.activityRoutes()
 	s.operationRoutes()
@@ -80,6 +89,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener, stopTimeout time.Dur
 	case <-ctx.Done():
 	}
 	s.stopping.Store(true)
+	close(s.stop)
 	s.log.Info("stopping", "timeout", stopTimeout)
 	stop, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()

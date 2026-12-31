@@ -30,6 +30,9 @@ type Cluster interface {
 	ListSecrets(ctx context.Context, box string) ([]sdk.SecretMetadata, error)
 	// DeleteSecret is no error if there is no such Secret.
 	DeleteSecret(ctx context.Context, box, name string) error
+	// Logs returns recent lines of the instances of a Box, or sdk.ErrNotFound
+	// if it has none.
+	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
 }
 
 var _ Cluster = (*sdk.Client)(nil)

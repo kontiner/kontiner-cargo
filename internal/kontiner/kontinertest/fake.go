@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -30,6 +31,7 @@ type Fake struct {
 	operations map[string]*request
 	keys       map[string]*request                     // by idempotency key
 	secrets    map[string]map[string]map[string][]byte // by Box and name
+	logs       map[string]*sdk.Logs                    // by Box
 }
 
 type box struct {
@@ -45,7 +47,7 @@ type request struct {
 // New returns an empty cluster, in which every operation succeeds at once.
 func New() *Fake {
 	return &Fake{boxes: map[string]*box{}, revisions: map[string]int64{}, operations: map[string]*request{}, keys: map[string]*request{},
-		secrets: map[string]map[string]map[string][]byte{}}
+		secrets: map[string]map[string]map[string][]byte{}, logs: map[string]*sdk.Logs{}}
 }
 
 // Hold makes new operations run until Finish ends them.
@@ -300,4 +302,61 @@ func (f *Fake) Secret(box, name string) map[string][]byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return maps.Clone(f.secrets[box][name])
+}
+
+// Log adds a line to the log of an instance of a Box, which can exist only
+// here.
+func (f *Fake) Log(box, instance string, at time.Time, stream, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := f.logsOf(box, instance)
+	at = at.UTC().Truncate(time.Millisecond)
+	l.Lines = append(l.Lines, sdk.LogLine{Instance: instance, Node: "node-of-" + instance, Time: at, Stream: stream, Text: text})
+}
+
+// LogError makes the log of an instance unreadable, or readable again.
+func (f *Fake) LogError(box, instance string, unreadable bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := f.logsOf(box, instance)
+	l.Errors = slices.DeleteFunc(l.Errors, func(e sdk.LogError) bool { return e.Instance == instance })
+	if unreadable {
+		l.Errors = append(l.Errors, sdk.LogError{Instance: instance, Message: "worker node-of-" + instance + " is not reporting"})
+	}
+}
+
+func (f *Fake) logsOf(box, instance string) *sdk.Logs {
+	if f.logs[box] == nil {
+		f.logs[box] = &sdk.Logs{}
+	}
+	if l := f.logs[box]; !slices.Contains(l.Instances, instance) {
+		l.Instances = append(l.Instances, instance)
+	}
+	return f.logs[box]
+}
+
+// Logs is part of kontiner.Cluster.
+func (f *Fake) Logs(_ context.Context, o sdk.LogOptions) (*sdk.Logs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	all := f.logs[o.Box]
+	if all == nil {
+		return nil, notFound("instances of box " + o.Box)
+	}
+	out := &sdk.Logs{Instances: slices.Clone(all.Instances), Errors: slices.Clone(all.Errors)}
+	count := map[string]int{}
+	for _, l := range slices.Backward(all.Lines) {
+		unreadable := slices.ContainsFunc(all.Errors, func(e sdk.LogError) bool { return e.Instance == l.Instance })
+		if unreadable || count[l.Instance] == o.Limit || o.Since != 0 && time.Since(l.Time) > o.Since {
+			continue
+		}
+		count[l.Instance]++
+		out.Lines = append(out.Lines, l)
+	}
+	slices.Reverse(out.Lines)
+	slices.SortStableFunc(out.Lines, func(a, b sdk.LogLine) int { return a.Time.Compare(b.Time) })
+	return out, nil
 }

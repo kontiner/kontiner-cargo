@@ -20,6 +20,7 @@ bin/kontiner-cargo       # serves on port 8080
 | `KONTINER_CARGO_DATABASE_URL` | none, required | PostgreSQL, such as `postgres://user:password@host/name` |
 | `KONTINER_CARGO_KONTINER_URL` | none | The API of Kontiner, such as `https://10.0.0.5:6443` |
 | `KONTINER_CARGO_KONTINER_CERTS` | none | Directory with `ca.crt`, `tls.crt`, and `tls.key` for it. A renewed certificate is used without a restart |
+| `KONTINER_CARGO_LOKI_URL` | none | The Loki of the cluster, for older logs, such as `http://10.0.0.5:30310` after `kt setup monitoring` |
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 

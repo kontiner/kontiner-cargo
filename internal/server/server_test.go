@@ -16,7 +16,7 @@ import (
 
 func newTest() (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return New(slog.New(slog.NewJSONHandler(&logs, nil)), nil, nil), &logs
+	return New(slog.New(slog.NewJSONHandler(&logs, nil)), nil, nil, nil), &logs
 }
 
 func do(s *Server, method, path string) *httptest.ResponseRecorder {

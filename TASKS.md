@@ -47,7 +47,7 @@ The plan puts tenants in Kontiner first, and Kontiner has none yet (checked at v
   - [x] **CARGO-9.2 [CHATGPT]** Does the first version need applications that do not answer HTTP, such as a queue worker? Every deployment gets a readiness check, and Kontiner's is HTTP only, so such an application cannot be deployed now.
     - No. Require an HTTP readiness endpoint for v1 applications. A worker can expose an internal HTTP health endpoint. Defer workers without one until Kontiner supports another readiness check.
 - [x] **CARGO-10 Variables.** Each secret value is a new Secret in Kontiner, and the others are in the manifest, so that a failed rollout goes back to the old values. The API never returns a secret value. A change rolls out the application. *Needs: CARGO-9.*
-- [ ] **CARGO-11 Logs.** Recent logs as a stream, and older ones from Loki if it is installed. *Needs: CARGO-9.*
+- [x] **CARGO-11 Logs.** Recent logs, also as a stream, and older ones from Loki if it is installed. Older lines of the same millisecond can be in the wrong order until K-12. *Needs: CARGO-9.*
 - [ ] **CARGO-12 Rollback.** To one of the last five deploys. Automatic deploys stop after it, and `shareWith` is checked again. The answer says that the database is not restored. *Needs: CARGO-9.*
   - [x] **CARGO-12.1 [CHATGPT]** Which variables does a rollback use? Proposed: the old image with the variables and settings of today, so that a password that was replaced does not come back. The other way, with the variables of that deployment, would need the old secret values of the last five deployments; now they are deleted as soon as a newer deployment succeeds.
     - Roll back only the image digest. Use current variables, secrets and settings, and recheck shareWith. If readiness fails, report the failure and keep the current deployment. Never restore old credentials.
@@ -88,6 +88,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
   - [ ] **K-9.1 [CHATGPT]** Which DNS provider comes first for the wildcard certificate?
     - Recommend Cloudflare DNS-01 first, subject to confirming who hosts the deployment zone.
     - **Open, for the project owner:** who hosts the DNS zone of the deployment domain?
+- [ ] **K-12 Order of lines in Loki.** Loki 3.7.0 returns lines with the same time in another order when an answer has more than 12 lines, also with the settings of `kt setup monitoring`. Kontiner records milliseconds, so this mixes up stack traces. Send each line with its own time: add one nanosecond for each further line in the same millisecond. *Needs: nothing.*
 - [ ] **K-11 Box limits in the Go SDK.** Kontiner's API can set the limit of a Box, but its Go SDK v0.1.79 cannot. *Needs: nothing.*
 - [ ] **K-10 Describe the portal as a tool for operators,** in its README, its GitHub description, and Kontiner's `docs/portal.md`. *Needs: nothing.*
 
