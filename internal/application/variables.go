@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,9 +27,13 @@ type Variable struct {
 	// Value is missing for a secret: nobody can read it again.
 	Value     *string   `json:"value,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Database is the name of the database that this connects to. The variable
+	// comes and goes with it.
+	Database string `json:"database,omitempty"`
 
-	ref  string // the Secret in Kontiner
-	size int
+	ref     string // the Secret in Kontiner
+	size    int
+	pending bool // the database is not ready yet
 }
 
 // SetVariable is a new value for a variable.
@@ -55,17 +60,24 @@ func Variables(ctx context.Context, db database.DB, e Environment, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return variables(ctx, db, a.box)
+	list, err := variables(ctx, db, a.box)
+	return slices.DeleteFunc(list, func(v Variable) bool { return v.pending }), err
 }
 
+// variables also returns those of databases that are not ready, which the
+// application must not get yet.
 func variables(ctx context.Context, db database.DB, box string) ([]Variable, error) {
-	rows, err := db.Query(ctx, `SELECT name, value, coalesce(secret, ''), size, updated_at FROM variables WHERE box = $1 ORDER BY name COLLATE "C"`, box)
+	rows, err := db.Query(ctx, `SELECT * FROM (
+			SELECT name, value, coalesce(secret, ''), size, updated_at, '', false FROM variables WHERE box = $1
+			UNION ALL
+			SELECT variable, NULL, secret, secret_size, created_at, name, NOT connected FROM databases WHERE application = $1 AND NOT deleting
+		) ORDER BY name COLLATE "C"`, box)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Variable, error) {
 		var v Variable
-		err := row.Scan(&v.Name, &v.Value, &v.ref, &v.size, &v.UpdatedAt)
+		err := row.Scan(&v.Name, &v.Value, &v.ref, &v.size, &v.UpdatedAt, &v.Database, &v.pending)
 		v.Secret = v.ref != ""
 		return v, err
 	})
@@ -96,7 +108,7 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 		return nil, nil, err
 	}
 	if len(set)+len(remove) == 0 {
-		return list, nil, nil
+		return slices.DeleteFunc(list, func(v Variable) bool { return v.pending }), nil, nil
 	}
 
 	if _, err := tx.Exec(ctx, "DELETE FROM variables WHERE box = $1 AND name = ANY ($2)", a.box, remove); err != nil {
@@ -105,7 +117,7 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 	for _, v := range set {
 		value, secret := v.Value, (*string)(nil)
 		if *v.Secret {
-			ref := "var-" + strings.ToLower(rand.Text())
+			ref := newSecret()
 			if _, err := cluster.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{v.Name: []byte(*v.Value)}}); err != nil {
 				return nil, nil, err
 			}
@@ -117,16 +129,15 @@ func ChangeVariables(ctx context.Context, tx pgx.Tx, cluster kontiner.Cluster, e
 			return nil, nil, err
 		}
 	}
-	if list, err = variables(ctx, tx, a.box); err != nil {
+	if list, err = Variables(ctx, tx, e, name); err != nil {
 		return nil, nil, err
 	}
-	image, err := lastImage(ctx, tx, a)
-	if err != nil || image == "" {
-		return list, nil, err
-	}
-	d, err := deploy(ctx, tx, e, a, image, "")
-	return list, &d, err
+	d, err := deployAgain(ctx, tx, a.box)
+	return list, d, err
 }
+
+// newSecret names a Secret for one value of one variable.
+func newSecret() string { return "var-" + strings.ToLower(rand.Text()) }
 
 // checkChange returns what of set is new, with Secret filled in. The errors
 // name variables, and never show a value.
@@ -147,7 +158,17 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 		}
 		seen[name] = true
 	}
+	ofDatabase := func(name string) bool {
+		database := now[name].Database
+		if database != "" {
+			problem("%s belongs to the database %s, and cannot be changed here", name, database)
+		}
+		return database != ""
+	}
 	for i, name := range remove {
+		if ofDatabase(name) {
+			continue
+		}
 		if _, ok := now[name]; !ok {
 			if variableRE.MatchString(name) {
 				problem("%s cannot be removed: there is no such variable", name)
@@ -161,6 +182,9 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) ([
 	}
 	var changed []SetVariable
 	for i, v := range set {
+		if ofDatabase(v.Name) {
+			continue
+		}
 		old, exists := now[v.Name]
 		if v.Secret == nil && exists {
 			v.Secret = &old.Secret

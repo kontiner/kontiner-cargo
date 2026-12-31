@@ -185,6 +185,7 @@ func TestCargoProgram(t *testing.T) {
 	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, "cargo-web-") {
 		t.Errorf("Boxes: %+v", list)
 	}
+	databases(t, operator, box, want, eventually)
 	logs(t, c, operator, box, func(path string) string { return want(200, "GET", app+"/web/logs"+path, "") })
 	want(202, "DELETE", app+"/web", "")
 	eventually("the application is gone", func() bool { code, _ := call("GET", app+"/web", ""); return code == 404 })
@@ -260,4 +261,78 @@ func logs(t *testing.T, c *cluster_, operator *sdk.Client, box string, get func(
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Errorf("history: %s", b)
+}
+
+// databases makes a database for the application web, and deletes it.
+func databases(t *testing.T, operator *sdk.Client, application string, want func(int, string, string, string) string, eventually func(string, func() bool)) {
+	t.Helper()
+	const path = "/v1/tenants/acme/projects/shop/environments/production/"
+	want(202, "POST", path+"databases", `{"name":"main","application":"web","storageGiB":2}`)
+	var d struct {
+		State, Reason string
+		Connected     bool
+	}
+	get := func(state string) {
+		t.Helper()
+		eventually("the database is "+state, func() bool {
+			if err := json.Unmarshal([]byte(want(200, "GET", path+"databases/main", "")), &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.State == "failed" {
+				t.Fatalf("got %+v", d)
+			}
+			return d.State == state
+		})
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			instances, _ := operator.ListInstances(context.Background())
+			volumes, _ := operator.ListVolumes(context.Background())
+			b, _ := json.Marshal(map[string]any{"instances": instances, "volumes": volumes})
+			t.Logf("Kontiner has: %s", b)
+		}
+	})
+	get("succeeded")
+	if !d.Connected {
+		t.Errorf("got %+v", d)
+	}
+	services, err := operator.ListServices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := ""
+	for _, s := range services {
+		if s.Name == "postgres" {
+			box = s.Box
+			if len(s.ShareWith) != 1 || s.ShareWith[0] != application {
+				t.Errorf("shared with %v", s.ShareWith)
+			}
+		}
+	}
+	volume := func() int64 {
+		t.Helper()
+		all, err := operator.ListVolumes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range all {
+			if v.Name == box {
+				return v.SizeBytes
+			}
+		}
+		return -1
+	}
+	if n := volume(); n != 2<<30 {
+		t.Errorf("the volume has %d bytes", n)
+	}
+	want(202, "PATCH", path+"databases/main", `{"storageGiB":3}`)
+	get("succeeded")
+	if n := volume(); n != 3<<30 {
+		t.Errorf("the volume has %d bytes after it grew", n)
+	}
+	want(202, "DELETE", path+"databases/main", "")
+	eventually("the database is gone", func() bool { return !strings.Contains(want(200, "GET", path+"databases", ""), "main") })
+	if n := volume(); n == -1 {
+		t.Log("Kontiner deletes volumes now: K-13")
+	}
 }

@@ -160,7 +160,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &done):
 		writeError(w, http.StatusConflict, CodeAlreadyDone, done.Error())
 	case errors.Is(err, application.ErrDeleting):
-		writeError(w, http.StatusConflict, CodeBeingDeleted, "This application is being deleted.")
+		writeError(w, http.StatusConflict, CodeBeingDeleted, "This is being deleted.")
 	case errors.Is(err, application.ErrCannotRollBack):
 		writeError(w, http.StatusConflict, CodeCannotRollBack, "It is not possible to roll back to this deployment. The list of rollbacks has the ones that are.")
 	case errors.Is(err, errTooManyStreams):
