@@ -53,6 +53,8 @@ type Build struct {
 	// Deployment is missing if the image was not deployed because of this
 	// build, such as while automatic deploys are off.
 	Deployment *application.Deployment `json:"deployment,omitempty"`
+	// NotDeployed says why.
+	NotDeployed string `json:"notDeployed,omitempty"`
 }
 
 // List returns up to limit builds of an application, the newest first. With
@@ -62,7 +64,7 @@ func List(ctx context.Context, db database.DB, e application.Environment, name s
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `SELECT run, attempt, commit, title, state, reason, url, image, created_at, finished_at, deployment FROM builds
+	rows, err := db.Query(ctx, `SELECT run, attempt, commit, title, state, reason, url, image, created_at, finished_at, not_deployed, deployment FROM builds
 		WHERE box = $1 AND ($2 = 0 OR seq < (SELECT seq FROM builds WHERE box = $1 AND run = $2)) ORDER BY seq DESC LIMIT $3`, box, before, limit)
 	if err != nil {
 		return nil, err
@@ -72,7 +74,7 @@ func List(ctx context.Context, db database.DB, e application.Environment, name s
 		var b Build
 		var run int64
 		var deployment string
-		err := row.Scan(&run, &b.Attempt, &b.Commit, &b.Title, &b.State, &b.Reason, &b.URL, &b.Image, &b.CreatedAt, &b.FinishedAt, &deployment)
+		err := row.Scan(&run, &b.Attempt, &b.Commit, &b.Title, &b.State, &b.Reason, &b.URL, &b.Image, &b.CreatedAt, &b.FinishedAt, &b.NotDeployed, &deployment)
 		b.ID = strconv.FormatInt(run, 10)
 		deployments = append(deployments, deployment)
 		return b, err
@@ -133,7 +135,8 @@ func save(ctx context.Context, db database.DB, r row) error {
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (box, run) DO UPDATE SET attempt = $3, commit = $7, title = $8, url = $9, state = $10, reason = $11, finished_at = $13, heard_at = now(),
 			image = CASE WHEN b.attempt = $3 THEN b.image ELSE '' END,
-			deployment = CASE WHEN b.attempt = $3 THEN b.deployment ELSE '' END
+			deployment = CASE WHEN b.attempt = $3 THEN b.deployment ELSE '' END,
+			not_deployed = CASE WHEN b.attempt = $3 THEN b.not_deployed ELSE '' END
 		WHERE b.attempt < $3 OR b.attempt = $3 AND (b.finished_at IS NULL OR $13 IS NOT NULL) AND NOT (b.state = 'running' AND $10 = 'queued')`,
 		r.box, r.run.ID, r.run.Attempt, r.installation, r.repository, r.name, r.run.Commit, title(r.run.Title), r.run.URL, string(state), reason,
 		r.run.CreatedAt, finished)
@@ -165,12 +168,20 @@ var digestRE = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 
 // Pushed is the answer to a build that pushed its image.
 type Pushed struct {
-	Image      string                  `json:"image"`
-	Deployment *application.Deployment `json:"deployment,omitempty"`
+	Image       string                  `json:"image"`
+	Deployment  *application.Deployment `json:"deployment,omitempty"`
+	NotDeployed string                  `json:"notDeployed,omitempty"`
 }
 
+// Reasons not to deploy an image.
+const (
+	deploysOff = "Automatic deploys were off."
+	notNewest  = "Its commit was not the newest of the branch any more."
+)
+
 // Finish deploys the image that a build pushed, unless automatic deploys are
-// off. The token of GitHub Actions says which build it is. To send it again
+// off, or the branch has a newer commit: then an old run that is started again,
+// or that ends late, would replace a newer release. The token of GitHub Actions says which build it is. To send it again
 // deploys nothing new.
 func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *registry.Registry, token, digest string) (Pushed, error) {
 	b, err := app.Verify(ctx, token, images.Audience())
@@ -201,15 +212,15 @@ func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *regi
 		// The webhook can come later, or never.
 		if _, err := tx.Exec(ctx, `INSERT INTO builds AS b (box, run, attempt, installation, repository_id, repository, commit, title, url, state)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, '', $8, 'running')
-			ON CONFLICT (box, run) DO UPDATE SET attempt = $3, state = 'running', reason = '', finished_at = NULL, image = '', deployment = '', heard_at = now()
+			ON CONFLICT (box, run) DO UPDATE SET attempt = $3, state = 'running', reason = '', finished_at = NULL, image = '', deployment = '', not_deployed = '', heard_at = now()
 			WHERE b.attempt < $3`,
 			t.Box, run, b.Attempt, installation, b.RepositoryID, b.Repository, b.Commit, app.Web+"/"+b.Repository+"/actions/runs/"+b.Run); err != nil {
 			return err
 		}
 		var attempt int
 		var deployment string
-		if err := tx.QueryRow(ctx, "SELECT attempt, image, deployment FROM builds WHERE box = $1 AND run = $2 FOR UPDATE", t.Box, run).
-			Scan(&attempt, &out.Image, &deployment); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT attempt, image, deployment, not_deployed FROM builds WHERE box = $1 AND run = $2 FOR UPDATE", t.Box, run).
+			Scan(&attempt, &out.Image, &deployment, &out.NotDeployed); err != nil {
 			return err
 		}
 		if attempt > b.Attempt {
@@ -229,7 +240,21 @@ func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *regi
 		if err != nil {
 			return err
 		}
+		// While the application is locked, so that builds do this one by one. A
+		// commit that comes later has a build of its own, which deploys after
+		// this one.
+		head := ""
 		if a.AutomaticDeploys {
+			if head, err = app.Head(ctx, installation, b); err != nil {
+				return err
+			}
+		}
+		switch {
+		case !a.AutomaticDeploys:
+			out.NotDeployed = deploysOff
+		case head == "" || head != b.Commit:
+			out.NotDeployed = notNewest
+		default:
 			if err := application.UsePrivateImages(ctx, tx, e, t.Application); err != nil {
 				return err
 			}
@@ -243,7 +268,7 @@ func Finish(ctx context.Context, db *pgxpool.Pool, app *github.App, images *regi
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, "UPDATE builds SET image = $3, deployment = $4 WHERE box = $1 AND run = $2", t.Box, run, out.Image, deployment)
+		_, err = tx.Exec(ctx, "UPDATE builds SET image = $3, deployment = $4, not_deployed = $5 WHERE box = $1 AND run = $2", t.Box, run, out.Image, deployment, out.NotDeployed)
 		return err
 	})
 	return out, err

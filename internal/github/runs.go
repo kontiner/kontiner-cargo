@@ -68,6 +68,20 @@ func (a *App) GetRun(ctx context.Context, db database.DB, tenant string, install
 	return r, err
 }
 
+// Head returns the newest commit of the branch that a build is of.
+func (a *App) Head(ctx context.Context, installation int64, b Build) (string, error) {
+	token, err := a.installationToken(ctx, installation, map[string]string{"contents": "read"}, b.RepositoryID)
+	if err != nil {
+		return "", err
+	}
+	var out struct{ Object struct{ Sha string } }
+	err = a.call(ctx, http.MethodGet, a.API+"/repos/"+b.Repository+"/git/ref/"+strings.TrimPrefix(b.Ref, "refs/"), token, nil, &out)
+	if status(err) == http.StatusNotFound {
+		return "", nil // the branch is gone
+	}
+	return out.Object.Sha, err
+}
+
 // BuiltBy returns the application that the workflow of a build is for, or
 // ErrNotLinked.
 func BuiltBy(ctx context.Context, db database.DB, tenant string, b Build) (Target, error) {
