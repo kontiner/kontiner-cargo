@@ -14,8 +14,11 @@ make contract            # deploys to the real master of Kontiner, without conta
 bin/kontiner-cargo       # serves on port 8080
 ```
 
+To run it in a cluster, see [install](install/README.md).
+
 | Setting | Default | |
 |---|---|---|
+| `KONTINER_CARGO_SETTINGS` | none | A directory with settings as files, each with the name of the setting. A newline at the end does not count |
 | `KONTINER_CARGO_LISTEN` | `:8080` | Address to listen on, with plain HTTP |
 | `KONTINER_CARGO_DATABASE_URL` | none, required | PostgreSQL, such as `postgres://user:password@host/name` |
 | `KONTINER_CARGO_KONTINER_URL` | none | The API of Kontiner, such as `https://10.0.0.5:6443` |

@@ -54,6 +54,82 @@ func TestCargoContract(t *testing.T) {
 	}
 }
 
+// TestCargoInstall applies install/box.yaml as the guide says.
+func TestCargoInstall(t *testing.T) {
+	const box = "plugin-kontiner-cargo"
+	c := startCluster(t)
+	go entrance(t.Context(), c)
+	operator := c.client(t, "test", ca.RoleOperator)
+	secret := func(name string, keys ...string) {
+		t.Helper()
+		values := map[string][]byte{}
+		for _, k := range keys {
+			values[k] = []byte(rand.Text())
+		}
+		if _, err := operator.PutSecret(t.Context(), box, name, sdk.SecretUpdate{Values: values}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret("kontiner", "ca.crt", "tls.crt", "tls.key")
+	secret("settings", "KONTINER_CARGO_DATABASE_URL", "KONTINER_CARGO_KONTINER_URL", "github.pem")
+	secret("database", "password")
+	manifest, err := os.ReadFile(os.Getenv("CARGO_INSTALL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := c.client(t, "cargo", ca.RolePlatform)
+	if _, err := platform.Apply(t.Context(), manifest, sdk.ApplyOptions{}); err == nil {
+		t.Error("Kontiner Cargo itself can change its Box")
+	}
+	r, err := operator.Apply(t.Context(), manifest, sdk.ApplyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); !sdk.Terminal(r.Phase); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timeout: %+v", r)
+		}
+		if r, err = operator.OperationResult(t.Context(), r.OperationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.Phase != sdk.PhaseSucceeded {
+		t.Fatalf("got %+v", r)
+	}
+	services, err := operator.ListServices(t.Context())
+	if err != nil || len(services) != 1 || services[0].Name != "cargo" || services[0].Type == "NodePort" || services[0].NodePort != 0 || len(services[0].ShareWith) != 0 {
+		t.Errorf("more than the entrance reaches it: %+v, %v", services, err)
+	}
+	if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != 1 || list[0].Service != "cargo" || list[0].TLSRef != "cargo-tls" {
+		t.Errorf("Ingresses: %+v, %v", list, err)
+	}
+	if list, err := operator.ListVolumes(t.Context()); err != nil || len(list) != 1 || list[0].SizeBytes != 10<<30 {
+		t.Errorf("volumes: %+v, %v", list, err)
+	}
+
+	// A new certificate starts it again, and one of the host does not.
+	revision := func() uint64 {
+		t.Helper()
+		b, err := operator.GetBox(t.Context(), box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uint64(b.Revision)
+	}
+	before := revision()
+	secret("cargo-tls", "tls.crt", "tls.key")
+	time.Sleep(time.Second)
+	if now := revision(); now != before {
+		t.Errorf("the certificate of the host made revision %d of %d", now, before)
+	}
+	secret("kontiner", "ca.crt", "tls.crt", "tls.key")
+	for end := time.Now().Add(15 * time.Second); revision() == before; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a new certificate changes nothing")
+		}
+	}
+}
+
 // stored is what an operator sees before the names of the tenant acme.
 const stored = "ktn-acme--"
 
