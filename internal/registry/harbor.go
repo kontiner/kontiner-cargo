@@ -79,6 +79,15 @@ func New(db *pgxpool.Pool, log *slog.Logger, app *github.App, cluster kontiner.C
 // Audience is the address that builds get their permission from.
 func (r *Registry) Audience() string { return r.s.Audience }
 
+// Image is the full name of an image that the workflow of an application pushed.
+func (r *Registry) Image(t github.Target, tag, digest string) string {
+	name := r.host + "/" + Project(t.Tenant) + "/" + t.Project + "/" + t.Environment + "/" + t.Application
+	if tag != "" {
+		name += ":" + tag
+	}
+	return name + "@" + digest
+}
+
 // Project is the name of the project of a tenant. Harbor allows no "--",
 // which the name of a tenant can have.
 func Project(tenant string) string {

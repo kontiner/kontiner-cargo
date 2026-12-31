@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/savana-id/kontiner-cargo/internal/build"
 	"github.com/savana-id/kontiner-cargo/internal/github"
 	"github.com/savana-id/kontiner-cargo/internal/input"
 )
@@ -38,6 +39,19 @@ func (s *Server) registryRoutes() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return nil
+	}))
+	s.mux.HandleFunc("POST /github/deploy", s.build(func(ctx context.Context, w http.ResponseWriter, r *http.Request, token string) error {
+		if s.cluster == nil {
+			return errNoCluster
+		}
+		var in struct {
+			Digest string `json:"digest"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			return err
+		}
+		out, err := build.Finish(ctx, s.db, s.github, s.registry, token, in.Digest)
+		return answer(w, out, err)
 	}))
 }
 

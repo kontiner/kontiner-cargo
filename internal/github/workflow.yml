@@ -53,20 +53,31 @@ jobs:
           fi
           "${build[@]}" --output type=cacheonly .
 
+          # Sends a request to Kontiner Cargo, and prints the answer. GitHub signs who asks.
+          cargo() {
+            local token status
+            token=$(curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CARGO_URL" | jq -r .value)
+            status=$(curl -sS -o "$RUNNER_TEMP/answer.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" --data-binary "$2" "$CARGO_URL/github/$1")
+            if [ "$status" != 200 ]; then
+              echo "::error::Kontiner Cargo refused $1: $(jq -r '.error.message // empty' "$RUNNER_TEMP/answer.json" 2>/dev/null || true) ($status)" >&2
+              return 1
+            fi
+            cat "$RUNNER_TEMP/answer.json"
+            rm "$RUNNER_TEMP/answer.json"
+          }
+
           # Only now, so that the permission to push is as short as possible.
-          token=$(curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CARGO_URL" | jq -r .value)
-          status=$(curl -sS -o "$RUNNER_TEMP/login.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$CARGO_URL/github/registry-login")
-          if [ "$status" != 200 ]; then
-            echo "::error::Kontiner Cargo gives no permission to push: $(jq -r '.error.message // empty' "$RUNNER_TEMP/login.json" 2>/dev/null || true) ($status)"
-            exit 1
-          fi
-          login() { jq -r ".$1" "$RUNNER_TEMP/login.json"; }
-          echo "::add-mask::$(login password)"
-          { echo "registry=$(login registry)"; echo "username=$(login username)"; } >>"$GITHUB_OUTPUT"
-          login password | docker login "$(login registry)" --username "$(login username)" --password-stdin
-          repository=$(login repository)
-          rm "$RUNNER_TEMP/login.json"
-          "${build[@]}" --tag "$repository/$IMAGE:$GITHUB_SHA" --push .
+          login=$(cargo registry-login "")
+          get() { jq -r ".$1" <<<"$login"; }
+          echo "::add-mask::$(get password)"
+          { echo "registry=$(get registry)"; echo "username=$(get username)"; } >>"$GITHUB_OUTPUT"
+          get password | docker login "$(get registry)" --username "$(get username)" --password-stdin
+          "${build[@]}" --tag "$(get repository)/$IMAGE:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/image.json" --push .
+
+          digest=$(jq '{digest: ."containerimage.digest"}' "$RUNNER_TEMP/image.json")
+          # Once more after a pause: to send it twice deploys it once.
+          answer=$(cargo deploy "$digest" || { sleep 20; cargo deploy "$digest"; })
+          jq -r 'if .deployment then "::notice::Kontiner Cargo deploys this as \(.deployment.id)." else "::notice::This is not deployed, because automatic deploys are off." end' <<<"$answer"
 
       - name: Give the permission back
         if: always() && steps.push.outputs.username != ''
