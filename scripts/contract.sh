@@ -3,7 +3,7 @@
 # go.mod, and deploys to that with the real program. This happens in a test of
 # a temporary copy of Kontiner, so no cluster is needed, and no container runs.
 # Older logs are read from a real Loki, and the PostgreSQL that customers get
-# runs in a container.
+# runs in a container, as does the image of Kontiner Cargo.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -34,6 +34,11 @@ sed -i -e 's|syncer := &agent.Syncer{|&Volumes: \&agent.LocalVolumes{Store: volu
 	-e 's|^import (|&\n\t"path/filepath"\n\t"github.com/savana-id/kontiner/internal/volume"|' "$copy/sdk/integration_test.go"
 go build -o "$copy/kontiner-cargo" ./cmd/kontiner-cargo
 export CARGO_PROGRAM="$copy/kontiner-cargo"
+export CARGO_INSTALL="$PWD/install/box.yaml"
+
+# At the same time as the rest, because it builds the image.
+KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestImage$' ./install >"$copy/image" 2>&1 &
+image=$!
 
 # While Loki starts.
 KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestPostgresInAContainer$' ./internal/application >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
@@ -48,6 +53,8 @@ done
 # -v, to see that the tests ran.
 go test -count=1 -v -run '^TestHistory' ./internal/logs >>"$copy/out" 2>&1 || { grep -vE 'audit:|"msg":"request"' "$copy/out"; exit 1; }
 (cd "$copy" && go test -count=1 -v -run '^TestCargo' ./sdk) >>"$copy/out" 2>&1 || { grep -vE 'audit:|"msg":"request"' "$copy/out"; exit 1; }
-for test in TestPostgresInAContainer TestHistoryPages TestCargoContract TestCargoProgram; do
+wait "$image" || { cat "$copy/image"; exit 1; }
+cat "$copy/image" >>"$copy/out"
+for test in TestImage TestCargoInstall TestPostgresInAContainer TestHistoryPages TestCargoContract TestCargoProgram; do
 	grep "^--- PASS: $test" "$copy/out"
 done

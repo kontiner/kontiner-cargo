@@ -5,8 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/savana-id/kontiner-cargo/internal/application"
@@ -46,8 +51,60 @@ type Config struct {
 }
 
 // Load reads the settings with getenv, such as os.Getenv. The error names
-// every setting that is wrong, not only the first.
+// every setting that is wrong, not only the first. A setting can also be a file
+// with its name, in the directory KONTINER_CARGO_SETTINGS.
 func Load(getenv func(string) string) (Config, error) {
+	files, err := readDir(getenv("KONTINER_CARGO_SETTINGS"))
+	if err != nil {
+		return Config{}, fmt.Errorf("KONTINER_CARGO_SETTINGS: %w", err)
+	}
+	var wrong []error
+	known := map[string]bool{}
+	c, err := load(func(name string) string {
+		value, isFile := files[name]
+		if env := getenv(name); env != "" {
+			if isFile && !known[name] {
+				wrong = append(wrong, fmt.Errorf("%s: is set in the environment and as a file", name))
+			}
+			value = env
+		}
+		known[name] = true
+		return value
+	})
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if !known[name] {
+			wrong = append(wrong, fmt.Errorf("%s: there is no such setting", name))
+		}
+	}
+	return c, errors.Join(append(wrong, err)...)
+}
+
+const prefix = "KONTINER_CARGO_"
+
+// readDir returns the settings in a directory, without the newline that an
+// editor puts at the end. Other files are for the settings to point to.
+func readDir(dir string) (map[string]string, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	list, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	for _, f := range list {
+		if strings.HasPrefix(f.Name(), prefix) {
+			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			if err != nil {
+				return nil, err
+			}
+			files[f.Name()] = strings.TrimRight(string(b), "\r\n")
+		}
+	}
+	return files, nil
+}
+
+func load(getenv func(string) string) (Config, error) {
 	c := Config{Listen: ":8080", LogLevel: slog.LevelInfo, StopTimeout: 20 * time.Second}
 	var errs []error
 	bad := func(name string, err error) {

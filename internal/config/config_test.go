@@ -2,6 +2,8 @@ package config
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +154,40 @@ func TestWrongLokiURL(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "KONTINER_CARGO_LOKI_URL") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: got %v", v, err)
 		}
+	}
+}
+
+func TestSettingsInFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(m map[string]string) (Config, error) {
+		m["KONTINER_CARGO_SETTINGS"] = dir
+		return Load(env(m))
+	}
+	write("KONTINER_CARGO_DATABASE_URL", "postgres://db/x\n")
+	write("KONTINER_CARGO_LOG_LEVEL", "debug\r\n")
+	write("github.pem", "a key") // only a file
+	c, err := load(map[string]string{"KONTINER_CARGO_LISTEN": ":9000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Config{Listen: ":9000", DatabaseURL: "postgres://db/x", LogLevel: slog.LevelDebug, StopTimeout: 20 * time.Second}); c != want {
+		t.Errorf("got %+v, want %+v", c, want)
+	}
+	if _, err := load(map[string]string{"KONTINER_CARGO_LOG_LEVEL": "warn"}); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_LOG_LEVEL:") {
+		t.Errorf("set twice: %v", err)
+	}
+	write("KONTINER_CARGO_HARBOR_PASWORD", "hunter2")
+	if _, err := load(map[string]string{}); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_HARBOR_PASWORD:") || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("a wrong name: %v", err)
+	}
+	dir = filepath.Join(dir, "missing")
+	if _, err := load(map[string]string{"KONTINER_CARGO_DATABASE_URL": "postgres://db/x"}); err == nil || !strings.HasPrefix(err.Error(), "KONTINER_CARGO_SETTINGS:") {
+		t.Errorf("no directory: %v", err)
 	}
 }
