@@ -44,11 +44,23 @@ func TestPostgresInAContainer(t *testing.T) {
 
 	docker := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("docker", args...).CombinedOutput()
+		// Apart from the output: there it says that it downloads the image.
+		var stderr strings.Builder
+		cmd := exec.Command("docker", args...)
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("docker %v: %v\n%s", args, err, out)
+			t.Fatalf("docker %v: %v\n%s%s", args, err, out, &stderr)
 		}
 		return strings.TrimSpace(string(out))
+	}
+	logs := func(id string) string { // PostgreSQL writes them to stderr
+		t.Helper()
+		out, err := exec.Command("docker", "logs", id).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker logs: %v\n%s", err, out)
+		}
+		return string(out)
 	}
 	dir := t.TempDir()
 	write := func(name, content string) string {
@@ -85,7 +97,7 @@ func TestPostgresInAContainer(t *testing.T) {
 				}
 			}
 			if time.Now().After(end) {
-				t.Fatalf("not ready:\n%s", docker("logs", id))
+				t.Fatalf("not ready:\n%s", logs(id))
 			}
 		}
 		address := port("5432")
@@ -118,7 +130,7 @@ func TestPostgresInAContainer(t *testing.T) {
 	if took, code := time.Since(start), docker("inspect", "-f", "{{.State.ExitCode}}", id); took > 15*time.Second || code != "0" {
 		t.Errorf("stopped after %s with exit code %s", took, code)
 	}
-	if log := docker("logs", id); !strings.Contains(log, "database system is shut down") || strings.Contains(log, "abc123") {
+	if log := logs(id); !strings.Contains(log, "database system is shut down") || strings.Contains(log, "abc123") {
 		t.Errorf("log:\n%s", log)
 	}
 
@@ -131,7 +143,7 @@ func TestPostgresInAContainer(t *testing.T) {
 	if err := c.QueryRow(ctx, "SELECT n FROM t").Scan(&n); err != nil || n != 1 {
 		t.Errorf("the data is gone: %v", err)
 	}
-	if log := docker("logs", id); strings.Contains(log, "not properly shut down") {
+	if log := logs(id); strings.Contains(log, "not properly shut down") {
 		t.Errorf("log:\n%s", log)
 	}
 }

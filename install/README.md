@@ -6,14 +6,24 @@ This was tried with the real master of Kontiner in tests and with containers on 
 
 ## 1. The image
 
-There is no published image yet. Build one and push it to a registry that the workers can read:
+Each [release](https://github.com/savana-id/kontiner-cargo/releases) has an image for amd64 and arm64 on `ghcr.io`, and a `box.yaml` with its digest. Use that file in the steps below.
+
+The package is private, as the repository is. So the cluster needs a token of GitHub with only `read:packages`:
+
+```sh
+kt secret set plugin-kontiner-cargo ghcr --from-literal registry=ghcr.io --from-literal username=GITHUB-USER --from-file password=token
+```
+
+Then add `imagePullSecrets: [{ref: ghcr}]` to the workload `cargo`, below its `image`. Kontiner has a [guide](https://github.com/savana-id/kontiner/blob/main/docs/private-registry.md) for the token.
+
+To build your own image instead, push it to a registry that the workers can read, and write it with its digest in `install/box.yaml`:
 
 ```sh
 docker build -f install/Containerfile -t registry.example.com/kontiner-cargo:1 .
 docker push registry.example.com/kontiner-cargo:1      # prints the digest
 ```
 
-For a private registry, also make a [pull Secret](https://github.com/savana-id/kontiner/blob/main/docs/private-registry.md) in the Box, and add `imagePullSecrets` to the workload `cargo`. Do not use the Harbor that Kontiner Cargo manages: if it is down, Kontiner Cargo could not start.
+Do not use the Harbor that Kontiner Cargo manages: if it is down, Kontiner Cargo could not start.
 
 ## 2. Its certificate
 
@@ -57,10 +67,10 @@ kt secret set plugin-kontiner-cargo database --from-file password=password
 
 ## 4. The Box
 
-In `box.yaml`, change the image, with its digest, and the host. Then:
+In `box.yaml`, change the host. Then:
 
 ```sh
-kt apply -f install/box.yaml --wait
+kt apply -f box.yaml --wait
 ```
 
 Point the DNS name of the host at the entrance. Its certificate is the Secret `cargo-tls`, and is self-signed until you replace it, which GitHub and browsers refuse:
@@ -105,4 +115,4 @@ Once a year, before it ends. Make a new one next to the old one. `kt master user
 
 ## Update
 
-Build the new image, write it in `box.yaml`, and apply it. The new version updates the tables when it starts, while the old one still runs. If it does not become ready, Kontiner goes back to the old one.
+Take `box.yaml` from the new release, make your changes again, and apply it. The new version updates the tables when it starts, while the old one still runs. If it does not become ready, Kontiner goes back to the old one.

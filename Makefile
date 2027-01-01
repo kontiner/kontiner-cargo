@@ -9,6 +9,7 @@ vet:
 	go vet ./...
 
 test:
+	scripts/next-release-test.sh
 	scripts/with-postgres.sh go test -race ./...
 
 build:
