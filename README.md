@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/stacked/white/kontiner-cargo-stacked-white.svg">
+    <img src="docs/images/logo/stacked/color/kontiner-cargo-stacked-color.svg" alt="Kontiner Cargo logo" width="200">
+  </picture>
+</p>
+
 # Kontiner Cargo
 
 An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
