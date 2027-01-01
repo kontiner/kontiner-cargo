@@ -33,7 +33,7 @@ To run it in a cluster, see [install](install/README.md).
 | `KONTINER_CARGO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `KONTINER_CARGO_STOP_TIMEOUT` | `20s` | How long running requests may take to finish on a stop |
 
-`/healthz` says that the program runs, and `/readyz` that it takes requests: the database answers, and the program is not stopping. The program updates its tables when it starts ([rules](internal/database/migrations/README.md)).
+`/healthz` says that the program runs, and `/readyz` that it takes requests: the database answers, and the program is not stopping. If the database does not answer when the program starts, it waits up to five minutes for it. The program updates its tables when it starts ([rules](internal/database/migrations/README.md)).
 
 ### API
 

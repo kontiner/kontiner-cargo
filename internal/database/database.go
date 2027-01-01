@@ -38,7 +38,12 @@ const lockID = 7_265_518_203
 // maxConns is well below the 100 that PostgreSQL allows, for several replicas.
 const maxConns = 20
 
-// Open connects to the database and applies the migrations that it lacks.
+// startTimeout is how long Open waits for a database that does not answer yet.
+// At the first install, the node may still fetch the image of PostgreSQL.
+const startTimeout = 5 * time.Minute
+
+// Open connects to the database and applies the migrations that it lacks. If
+// the database does not answer yet, Open waits for it.
 func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -57,6 +62,9 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 	}
 	files, err := fs.Sub(embedded, "migrations")
 	if err == nil {
+		err = wait(ctx, pool, startTimeout, log)
+	}
+	if err == nil {
 		err = migrate(ctx, pool, files, log)
 	}
 	if err != nil {
@@ -64,6 +72,31 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		return nil, err
 	}
 	return pool, nil
+}
+
+// wait returns when the database answers. It asks each second, for at most
+// limit. An answer that waiting does not change, such as a wrong password, ends
+// it at once.
+func wait(ctx context.Context, pool *pgxpool.Pool, limit time.Duration, log *slog.Logger) error {
+	end := time.Now().Add(limit)
+	for first := true; ; first = false {
+		err := pool.Ping(ctx)
+		if err == nil {
+			return nil
+		}
+		// 57P03: PostgreSQL itself is starting or stopping.
+		var answer *pgconn.PgError
+		if ctx.Err() != nil || errors.As(err, &answer) && answer.Code != "57P03" || time.Now().After(end) {
+			return errors.Join(errors.New("cannot connect to the database"), err)
+		}
+		if first {
+			log.Warn("waiting for the database", "limit", limit.String(), "error", err.Error())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 type migration struct {
