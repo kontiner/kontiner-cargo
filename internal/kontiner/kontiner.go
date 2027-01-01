@@ -28,7 +28,7 @@ type Cluster interface {
 	Tenant(name string) (Tenant, error)
 	// CreateTenant makes a tenant with a quota, in which zero is no limit. One
 	// that is there stays as it is, also its quota, and the answer is
-	// ErrTenantExists.
+	// ErrTenantExists. That can be the one of this call, if an answer was lost.
 	CreateTenant(ctx context.Context, name string, quota sdk.TenantQuota) error
 }
 
@@ -109,13 +109,8 @@ func (c cluster) CreateTenant(ctx context.Context, name string, quota sdk.Tenant
 	if err != nil {
 		return err
 	}
-	// Kontiner has no way to make a tenant only if it is missing: K-20.
-	_, err = t.TenantUsage(ctx)
-	if errors.Is(err, sdk.ErrNotFound) {
-		_, err = t.SetTenantQuota(ctx, quota)
-		return err
-	}
-	if err == nil {
+	_, err = t.CreateTenant(ctx, quota)
+	if errors.Is(err, sdk.ErrConflict) {
 		return ErrTenantExists
 	}
 	return err
