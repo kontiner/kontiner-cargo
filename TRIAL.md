@@ -305,16 +305,27 @@ Delete the App on GitHub, the two repositories, and the three machines, or keep 
 
 ## Results
 
-Harbor version, "Token Expiration", and date:
+Harbor 2.15.0, "Token Expiration" 30 minutes, 2027-01-01 and 2027-01-02. Kontiner Cargo v0.1.1, Kontiner v0.1.84.
+
+This did not use three new machines. Harbor ran on the master of an existing cluster with two nodes, behind Caddy on port 5443, because 443 belonged to the entrance. Kontiner Cargo ran in the cluster, from `kt setup cargo`, and not as in part 5. No domain for applications was set, so the applications were looked at by their log and status, not by an address.
 
 | Check | Ticket | Worked? | What was different |
 |---|---|---|---|
-| 1 The account of Harbor makes others | 16.4 | | |
-| 2 Link GitHub: names in the address, a wrong code | 15.2 | | |
-| 3 Dockerfile, from push to running | 16.4, 17.3, 18 | | |
-| 4 Railpack, a variable for the build | 17.3, 35 | | |
-| 5 Only the newest commit | 18 | | |
-| 6 Roll back | 12 | | |
-| 7 Protected branch | 17.3 | | |
-| 8 Webhooks of GitHub | 18 | | |
-| 9 Delete everything | 19 | | |
+| 1 The account of Harbor makes others | 16.4 | Yes | Nothing: 201, 200, 200, 200, 200, 201, 200, 200, 200 |
+| 2 Link GitHub: names in the address, a wrong code | 15.2 | Yes | The address had `code`, `installation_id`, `setup_action`, and `state`. From `authorizeUrl` it had `code`, `iss`, and `state`. A wrong code gave 400 and "the code is wrong, expired, or used: send the customer to GitHub again" |
+| 3 Dockerfile, from push to running | 16.4, 17.3, 18 | Yes | The first build took 2 minutes and 16 seconds, mostly to push: one layer of 57 MB took 104 seconds. The account of the build was gone afterwards |
+| 4 Railpack, a variable for the build | 17.3, 35 | Yes | Still `one` after the change, and `two` after the next build |
+| 5 Only the newest commit | 18 | Yes | The list of builds then no longer said that `docker 2` was deployed before (CARGO-37) |
+| 6 Roll back | 12 | Yes | `current` named the earlier deployment until the rollback had finished |
+| 7 Protected branch | 17.3 | Yes | 400, which says that the rules of the branch must let the App write to it. `main` stayed connected |
+| 8 Webhooks of GitHub | 18 | Yes | 204 for each event that was looked at. Only the first ping got 404, from before the install |
+| 9 Delete everything | 19 | Yes | The images were deleted after 33 seconds. A branch made from `main`, such as `locked`, keeps its copy of the workflow |
+
+Found on the way:
+
+- The first `kt setup cargo` failed, because Kontiner Cargo did not wait for its database (CARGO-38).
+- It also needed `--image`, because the organization has a new name on GitHub (CARGO-39, K-25).
+- GitHub's page to install the App starts with "All repositories". Tell customers to choose "Only select repositories".
+- An entrance or proxy that ends a request after 60 seconds breaks the push of large layers. Traefik did that here, so Harbor got a port of its own.
+
+Not tried: the two things named under check 9, a public address of an application, and the pull on the second node.
