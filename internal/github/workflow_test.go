@@ -52,6 +52,9 @@ func TestWorkflow(t *testing.T) {
 
 	// GitHub only warns about an input that the action does not have.
 	a := readAction(t)
+	if n := len(a.Description); n == 0 || n >= 125 {
+		t.Errorf("the description has %d characters: the Marketplace of GitHub wants less than 125", n)
+	}
 	for name := range build.Steps[1].With {
 		if _, ok := a.Inputs[name]; !ok {
 			t.Errorf("action.yml has no input %s", name)
