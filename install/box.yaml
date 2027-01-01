@@ -56,6 +56,9 @@ spec:
   path: /
   service: cargo
   tlsRef: cargo-tls
+  # For each client address. All customers of a website come from its one
+  # address, also their log streams, so this must allow many tenants at once.
+  limits: {requestsPerSecond: 200, burst: 1000, requestsAtOnce: 500}
 ---
 # Only this Box reaches it: it has no Service.
 apiVersion: kontiner.io/v1alpha1

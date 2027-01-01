@@ -1,6 +1,6 @@
 # Install Kontiner Cargo
 
-Kontiner Cargo runs in the cluster that it uses, as the system Box `plugin-kontiner-cargo` with its own PostgreSQL. Only an operator can read or change that Box. You need Kontiner v0.1.80 or newer, `kt` with an operator identity, and the entrance (`kt setup traefik`).
+Kontiner Cargo runs in the cluster that it uses, as the system Box `plugin-kontiner-cargo` with its own PostgreSQL. Only an operator can read or change that Box. You need Kontiner v0.1.82 or newer, `kt` with an operator identity, and the entrance (`kt setup traefik`).
 
 This was tried with the real master of Kontiner in tests and with containers on one computer, not on a real cluster yet.
 
