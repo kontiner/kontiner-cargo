@@ -311,3 +311,11 @@ func TestImageQuota(t *testing.T) {
 	shown("")
 	wantError(t, a.call("platform", "PUT", path, `{"limitMiB":200}`), http.StatusNotImplemented, CodeNoRegistry)
 }
+
+// A deployment that ended keeps its operation, which goes with the tenant.
+func TestDeleteATenantInUse(t *testing.T) {
+	a := newPullAPI(t)
+	a.deploy(`{"image":"` + privateImage + `"}`)
+	wantError(t, a.call("platform", "DELETE", "/v1/tenants/acme?deleteImages=true", ""), http.StatusConflict, CodeNotEmpty)
+	a.want(200, "owner", "GET", appsPath+"/web", "") // also the key still works
+}
