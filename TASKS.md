@@ -204,4 +204,4 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [ ] **CARGO-31 Preview deployments.** One Box per pull request with a new, empty database and a limit on how many run. Deleted when it closes. *Needs: CARGO-25, K-13; K-8 for a seed script.*
 - [ ] **CARGO-32 Customers' own domains.** A TXT record proves ownership before a certificate is made. *Needs: CARGO-25.*
 - [ ] **CARGO-33 Usage report.** CPU, memory, and disk per tenant, added up per hour and kept here. *Needs: CARGO-25.*
-- [ ] **CARGO-36 Postman collection**
+- [x] **CARGO-36 Postman collection.** `postman.json` has every request of `openapi.yaml`, with a body that works, and each release has it. It is generated, and the tests fail when the two differ. Every request but the log stream was sent with Newman to the real server, with copies of the cluster, GitHub, and Harbor. Not opened in the Postman app.
