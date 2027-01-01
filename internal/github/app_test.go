@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/github/githubtest"
+	"github.com/kontiner/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/github/githubtest"
 )
 
 // The example of GitHub's documentation.

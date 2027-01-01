@@ -16,13 +16,13 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
-	"github.com/savana-id/kontiner-cargo/internal/link"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
-	"github.com/savana-id/kontiner-cargo/internal/store"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
 var update = flag.Bool("update", false, "write testdata")

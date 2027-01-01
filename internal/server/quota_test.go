@@ -11,8 +11,8 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
 )
 
 const quotaPath = "/v1/tenants/acme/quota"

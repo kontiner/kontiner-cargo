@@ -24,7 +24,9 @@ Needs Kontiner v0.1.84 or newer, and a release of Kontiner Cargo after v0.1.0.
    kt setup cargo --host cargo.example.com --settings settings --username GITHUB-USER --token-file token
    ```
 
-Keep `settings` in a safe place: the cluster does not give it back. To update, run `kt setup cargo --username GITHUB-USER --token-file token`. That also renews the certificate of Kontiner Cargo, so do it at least every 10 months. Kontiner has [the details](https://github.com/savana-id/kontiner/blob/main/docs/cargo.md).
+Kontiner v0.1.84 looks for the image under the earlier name of the organization, and says `NAME_UNKNOWN` or `MANIFEST_UNKNOWN`. At the first install, add `--image ghcr.io/kontiner/kontiner-cargo`. Updates keep it.
+
+Keep `settings` in a safe place: the cluster does not give it back. To update, run `kt setup cargo --username GITHUB-USER --token-file token`. That also renews the certificate of Kontiner Cargo, so do it at least every 10 months. Kontiner has [the details](https://github.com/kontiner/kontiner/blob/main/docs/cargo.md).
 
 [Backup](#backup) is the same for both ways. After a restore, pass the new volume with `--volume`.
 
@@ -34,7 +36,7 @@ For an image of your own, or changes in the Box that `kt setup cargo` would repl
 
 ### 1. The image
 
-Each [release](https://github.com/savana-id/kontiner-cargo/releases) has an image for amd64 and arm64 on `ghcr.io`, and a `box.yaml` with its digest. Use that file in the steps below.
+Each [release](https://github.com/kontiner/kontiner-cargo/releases) has an image for amd64 and arm64 on `ghcr.io`, and a `box.yaml` with its digest. Use that file in the steps below.
 
 The package is private, as the repository is. So the cluster needs a token of GitHub with only `read:packages`:
 
@@ -42,7 +44,7 @@ The package is private, as the repository is. So the cluster needs a token of Gi
 kt secret set plugin-kontiner-cargo ghcr --from-literal registry=ghcr.io --from-literal username=GITHUB-USER --from-file password=token
 ```
 
-Then add `imagePullSecrets: [{ref: ghcr}]` to the workload `cargo`, below its `image`. Kontiner has a [guide](https://github.com/savana-id/kontiner/blob/main/docs/private-registry.md) for the token.
+Then add `imagePullSecrets: [{ref: ghcr}]` to the workload `cargo`, below its `image`. Kontiner has a [guide](https://github.com/kontiner/kontiner/blob/main/docs/private-registry.md) for the token.
 
 To build your own image instead, push it to a registry that the workers can read, and write it with its digest in `install/box.yaml`:
 
@@ -121,7 +123,7 @@ curl -H "Authorization: Bearer $KEY" https://cargo.example.com/v1/tenants
 
 ## Backup
 
-The database is the volume `kontiner-cargo-data`. [`kt backup`](https://github.com/savana-id/kontiner/blob/main/docs/backup.md) on the node that runs it copies it every day. **Set that up before customers use it,** and see that the volume is in `sudo kt backup list`. The Secrets are in the backup of the master.
+The database is the volume `kontiner-cargo-data`. [`kt backup`](https://github.com/kontiner/kontiner/blob/main/docs/backup.md) on the node that runs it copies it every day. **Set that up before customers use it,** and see that the volume is in `sudo kt backup list`. The Secrets are in the backup of the master.
 
 Harbor needs [a backup of its own](HARBOR.md).
 

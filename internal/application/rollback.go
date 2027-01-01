@@ -6,8 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 // ErrCannotRollBack is the answer to a rollback to a deployment that

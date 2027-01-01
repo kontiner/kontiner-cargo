@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
 )
 
 func TestCallers(t *testing.T) {

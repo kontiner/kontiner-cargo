@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 // ErrQuota means that Harbor did not confirm a new quota.

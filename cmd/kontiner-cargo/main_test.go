@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
 )
 
 // TestProgramCleansTheActivityLog runs the program with an entry that is 100

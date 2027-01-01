@@ -12,9 +12,9 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/link"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
-	"github.com/savana-id/kontiner-cargo/internal/webhook"
+	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/webhook"
 )
 
 // Types of the events that the website is told.

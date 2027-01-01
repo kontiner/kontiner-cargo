@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/operation"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
 func TestCheckDomain(t *testing.T) {

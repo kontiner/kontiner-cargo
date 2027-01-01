@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
 )
 
 // History reads the logs that Kontiner sends to Loki, also those of instances

@@ -5,12 +5,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/link"
-	"github.com/savana-id/kontiner-cargo/internal/registry"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
 func (s *Server) tenantRoutes() {

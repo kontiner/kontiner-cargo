@@ -10,7 +10,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
 )
 
 // Contract checks what Kontiner Cargo relies on. It runs against Cluster in

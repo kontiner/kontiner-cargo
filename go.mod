@@ -1,4 +1,4 @@
-module github.com/savana-id/kontiner-cargo
+module github.com/kontiner/kontiner-cargo
 
 go 1.26.12
 

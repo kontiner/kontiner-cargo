@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/input"
 )
 
 const maxCallers = 50

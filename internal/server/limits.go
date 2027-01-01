@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/input"
 )
 
 // One tenant must not slow down the others, so each may do only so much. The

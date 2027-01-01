@@ -14,7 +14,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/logs"
+	"github.com/kontiner/kontiner-cargo/internal/logs"
 )
 
 const logsPath = appsPath + "/web/logs"

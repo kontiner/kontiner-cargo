@@ -1,6 +1,6 @@
 # Kontiner Cargo: plan
 
-Kontiner Cargo is an API, with an MCP server, that deploys applications from GitHub repositories on [Kontiner](https://github.com/savana-id/kontiner). It does what Dokploy does on Docker Swarm, but has no web interface: a website that uses Kontiner Cargo brings its own, under its own brand. Kontiner Cargo decides what runs. Kontiner runs it and enforces the limits.
+Kontiner Cargo is an API, with an MCP server, that deploys applications from GitHub repositories on [Kontiner](https://github.com/kontiner/kontiner). It does what Dokploy does on Docker Swarm, but has no web interface: a website that uses Kontiner Cargo brings its own, under its own brand. Kontiner Cargo decides what runs. Kontiner runs it and enforces the limits.
 
 Design agreed on 2026-12-30. Facts about Kontiner were checked in its source at v0.1.64 on the same day. **Nothing is built yet.** Kontiner Cargo starts after Kontiner has tenants.
 
@@ -207,7 +207,7 @@ Later, not in the first version. The API gives the CPU, memory, and disk that ea
    Each action of the Platform role is logged with its tenant.
 3. **Network.** `shareWith` across tenants is refused. Containers may reach the internet, but not the nodes, private networks, cloud metadata addresses, or port 25. Only an operator can make an exception, per tenant.
 4. **Quotas** on CPU, memory, disk, Boxes, and instances.
-   - The design is in [Kontiner's plan](https://github.com/savana-id/kontiner/pull/92): a limit per Box on CPU, memory, and storage, and a size for each volume. The limit of a tenant covers all its Boxes together.
+   - The design is in [Kontiner's plan](https://github.com/kontiner/kontiner/pull/92): a limit per Box on CPU, memory, and storage, and a size for each volume. The limit of a tenant covers all its Boxes together.
    - A manifest that goes over is refused at apply, with what it needs and what is left. The largest number of replicas counts, also with autoscaling.
    - In a Box or tenant with a limit, a workload that sets none gets a default. Without a limit, everything runs as before.
    - The short overlap during a rollout does not count, but is limited.

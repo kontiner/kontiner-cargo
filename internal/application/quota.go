@@ -11,9 +11,9 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
-	"github.com/savana-id/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/link"
 )
 
 // OverQuota means that a change does not fit in the quota of the tenant. The

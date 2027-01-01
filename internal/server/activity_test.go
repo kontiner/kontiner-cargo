@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/savana-id/kontiner-cargo/internal/activity"
+	"github.com/kontiner/kontiner-cargo/internal/activity"
 )
 
 type activityPage struct {

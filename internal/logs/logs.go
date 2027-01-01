@@ -14,7 +14,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
 )
 
 // MaxLines is how many lines Kontiner returns at most for each instance.

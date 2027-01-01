@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/savana-id/kontiner-cargo/internal/activity"
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/activity"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
 )
 
 func TestPlatformKey(t *testing.T) {

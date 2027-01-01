@@ -20,7 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database"
 )
 
 // Errors about builds. What they wrap says more, and holds no secret.
