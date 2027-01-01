@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -21,6 +22,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/savana-id/kontiner/sdk"
 )
 
 type authority struct {
@@ -145,5 +148,39 @@ func TestConnectNeedsUsableFiles(t *testing.T) {
 	write(t, dir, good)
 	if _, err := Connect("http://127.0.0.1:1", dir); err == nil {
 		t.Error("plain HTTP is accepted")
+	}
+}
+
+// Somebody else can make the tenant at any moment, so to look first is not
+// enough, and to replace the quota is never right.
+func TestCreateTenantAsksOnce(t *testing.T) {
+	status, body := 0, ""
+	var got []string
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer s.Close()
+	c, err := sdk.New(sdk.Config{Server: s.URL, TLSConfig: s.Client().Transport.(*http.Transport).TLSClientConfig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{200, `{"name":"red"}`, nil},
+		{409, `{"error":{"code":"conflict","message":"it exists"}}`, ErrTenantExists},
+		{405, "Method Not Allowed", sdk.ErrIncompatible}, // a master that is too old
+	} {
+		status, body, got = x.status, x.body, nil
+		if err := New(c, "").CreateTenant(t.Context(), "red", sdk.TenantQuota{}); !errors.Is(err, x.want) {
+			t.Errorf("%d: %v", x.status, err)
+		}
+		if len(got) != 1 || got[0] != "POST /api/v1/tenants/red/quota" {
+			t.Errorf("%d: sent %v", x.status, got)
+		}
 	}
 }
