@@ -1,0 +1,145 @@
+# The system Box of Kontiner Cargo. The guide is in README.md, beside this file.
+# Change the two lines with CHANGE, and apply it as an operator.
+apiVersion: kontiner.io/v1alpha1
+kind: Box
+metadata:
+  name: plugin-kontiner-cargo
+spec:
+  members:
+    - {kind: Volume, name: kontiner-cargo-data, size: 10Gi}
+    - {kind: Workload, name: postgres}
+    - {kind: Workload, name: cargo}
+    - {kind: Service, name: cargo}
+    - {kind: Ingress, name: cargo}
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Workload
+metadata:
+  name: cargo
+spec:
+  image: registry.example.com/kontiner-cargo:1@sha256:0000000000000000000000000000000000000000000000000000000000000000 # CHANGE
+  replicas: 1
+  scaling: {mode: manual}
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 1Gi, storage: 64Mi, pids: 256}
+  env:
+    # One file for each setting. Not secretEnvFrom: a command that kt exec
+    # starts, such as platform-key, does not get those.
+    - {name: KONTINER_CARGO_SETTINGS, value: /run/secrets/settings}
+    - {name: GOMEMLIMIT, value: 900MiB} # a bit less than the limit of memory above
+    - {name: KONTINER_CARGO_KONTINER_CERTS, value: /run/secrets/kontiner}
+  secrets:
+    - {ref: settings, mountPath: /run/secrets/settings}
+    - {ref: kontiner, mountPath: /run/secrets/kontiner}
+  readiness: {path: /readyz, port: 8080}
+  liveness: {path: /healthz, port: 8080}
+  stopTimeout: 30s
+---
+# Without shareWith or a NodePort, only the entrance reaches this port.
+apiVersion: kontiner.io/v1alpha1
+kind: Service
+metadata:
+  name: cargo
+spec:
+  workload: cargo
+  protocol: http
+  port: 80
+  targetPort: 8080
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Ingress
+metadata:
+  name: cargo
+spec:
+  host: cargo.example.com # CHANGE
+  path: /
+  service: cargo
+  tlsRef: cargo-tls
+  # For each client address. All customers of a website come from its one
+  # address, also their log streams, so this must allow many tenants at once.
+  limits: {requestsPerSecond: 200, burst: 1000, requestsAtOnce: 500}
+---
+# Only this Box reaches it: it has no Service.
+apiVersion: kontiner.io/v1alpha1
+kind: Workload
+metadata:
+  name: postgres
+spec:
+  image: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+  user: postgres
+  command: [sh, /etc/kontiner-cargo/start.sh]
+  args: [-c, shared_buffers=128MB, -c, effective_cache_size=384MB, -c, dynamic_shared_memory_type=sysv]
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 512Mi, storage: 1Gi, pids: 512}
+  volumes:
+    - {name: kontiner-cargo-data, mountPath: /var/lib/postgresql/data}
+  secrets:
+    - {ref: database, mountPath: /run/secrets/credentials}
+  readiness: {path: /, port: 8081}
+  stopTimeout: 1m
+  # The same scripts as for the databases of customers. A test compares them.
+  files:
+    - path: /etc/kontiner-cargo/start.sh
+      content: |
+          # Runs PostgreSQL in a container of Kontiner, as the user postgres. The
+          # arguments are for the server.
+          set -eu
+          volume=/var/lib/postgresql/data
+          data=$volume/pgdata
+          server=
+          stopping=
+
+          # Kontiner sends SIGTERM. PostgreSQL would then wait for its clients to go, and
+          # be killed. With SIGINT it closes their connections and stops cleanly.
+          trap 'stopping=1; [ -z "$server" ] || kill -INT "$server"' TERM INT
+
+          if [ ! -e "$data" ]; then
+          	# In another directory, so that a start that is interrupted leaves nothing
+          	# that looks finished.
+          	rm -rf "$volume/new"
+          	# The builtin locale sorts in the same way in every version of the image.
+          	initdb -D "$volume/new" --username=postgres --auth-local=peer --auth-host=scram-sha-256 \
+          		--encoding=UTF8 --locale=C --locale-provider=builtin --builtin-locale=C.UTF-8 --data-checksums
+          	echo 'host all all all scram-sha-256' >>"$volume/new/pg_hba.conf"
+          	# The application owns its database, and is no superuser. The password has
+          	# only letters and digits. One line is one command here.
+          	postgres --single -D "$volume/new" -c exit_on_error=on -c log_min_error_statement=panic postgres >/dev/null <<-END
+          		CREATE ROLE app LOGIN PASSWORD '$(cat /run/secrets/credentials/password)'
+          		CREATE DATABASE app OWNER app
+          	END
+          	sync
+          	[ -z "$stopping" ] || exit 0
+          	mv "$volume/new" "$data"
+          fi
+
+          # Kontiner asks over HTTP whether an instance is ready.
+          while :; do
+          	nc -lk -p 8081 -e sh /etc/kontiner-cargo/ready.sh || true
+          	sleep 1
+          done &
+
+          postgres -D "$data" -c "listen_addresses=*" "$@" &
+          server=$!
+          [ -z "$stopping" ] || kill -INT "$server"
+          code=0
+          wait "$server" || code=$?
+          while kill -0 "$server" 2>/dev/null; do # a signal ended the wait
+          	code=0
+          	wait "$server" || code=$?
+          done
+          exit "$code"
+    - path: /etc/kontiner-cargo/ready.sh
+      content: |
+          # Answers one HTTP request: 200 if PostgreSQL takes connections, 503 if not.
+          while read -r line; do
+          	[ "${#line}" -gt 1 ] || break # an empty line, with its \r, ends the request
+          done
+          if pg_isready -q -h 127.0.0.1 -t 2; then
+          	status='200 OK'
+          else
+          	status='503 Service Unavailable'
+          fi
+          printf 'HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' "$status"

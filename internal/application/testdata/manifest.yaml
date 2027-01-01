@@ -1,0 +1,61 @@
+apiVersion: kontiner.io/v1alpha1
+kind: Box
+metadata:
+  name: cargo-shop-abc
+spec:
+  members:
+    - kind: Workload
+      name: web
+    - kind: Service
+      name: web
+    - kind: Ingress
+      name: web
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Workload
+metadata:
+  name: web
+spec:
+  image: registry.example.com/shop/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  replicas: 1
+  resources:
+    requests:
+      cpu: 125m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      storage: 1024Mi
+      pids: 512
+  env:
+    - name: PORT
+      value: "8080"
+    - name: LOG_LEVEL
+      value: info
+  secretEnvFrom:
+    - ref: var-abc
+  readiness:
+    path: /
+    port: 8080
+  imagePullSecrets:
+    - ref: image-pull
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Service
+metadata:
+  name: web
+spec:
+  workload: web
+  protocol: http
+  port: 80
+  targetPort: 8080
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  host: shop-web.apps.example.com
+  path: /
+  service: web
+  tlsRef: platform-wildcard

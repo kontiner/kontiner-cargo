@@ -1,0 +1,25 @@
+.PHONY: check fmt vet test build contract vuln
+
+check: fmt vet test build
+
+fmt:
+	@files="$$(gofmt -l .)"; test -z "$$files" || { echo "run gofmt on:"; echo "$$files"; exit 1; }
+
+vet:
+	go vet ./...
+
+test:
+	scripts/next-release-test.sh
+	scripts/with-postgres.sh go test -race ./...
+
+build:
+	go build -o bin/kontiner-cargo ./cmd/kontiner-cargo
+
+# Looks for known vulnerabilities in Go and in what this uses. Needs the internet.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+# Compares the Kontiner of the tests with the real one, and deploys to that. Run it after an
+# upgrade of github.com/savana-id/kontiner.
+contract:
+	scripts/contract.sh

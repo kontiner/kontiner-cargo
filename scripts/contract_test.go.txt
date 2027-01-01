@@ -1,0 +1,562 @@
+// scripts/contract.sh copies this file into the tests of Kontiner's SDK, which
+// can run a real master and a worker that starts no containers.
+package sdk_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/savana-id/kontiner/internal/agent"
+	"github.com/savana-id/kontiner/internal/ca"
+	kontiner "github.com/savana-id/kontiner/internal/cargokontiner"
+	"github.com/savana-id/kontiner/internal/logbuf"
+	"github.com/savana-id/kontiner/internal/logship"
+	"github.com/savana-id/kontiner/internal/master"
+	"github.com/savana-id/kontiner/sdk"
+	"github.com/savana-id/kontiner/sdk/kontinertest"
+)
+
+func TestCargoContract(t *testing.T) {
+	c := startCluster(t)
+	cluster := kontiner.New(c.client(t, "cargo", ca.RolePlatform), "test")
+	kontinertest.Contract(t, cluster, "shop", "registry.lab.example/web:1")
+
+	// An operator made a tenant first, with a quota. That stays.
+	green, err := c.client(t, "test", ca.RoleOperator).ForTenant("green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quota := sdk.TenantQuota{Boxes: 3}
+	if _, err := green.SetTenantQuota(t.Context(), quota); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.CreateTenant(t.Context(), "green", sdk.TenantQuota{}); !errors.Is(err, kontiner.ErrTenantExists) {
+		t.Fatal(err)
+	}
+	if now, err := green.TenantUsage(t.Context()); err != nil || now.Quota != quota {
+		t.Errorf("the quota is %+v, %v", now, err)
+	}
+}
+
+// TestCargoInstall applies install/box.yaml as the guide says.
+func TestCargoInstall(t *testing.T) {
+	const box = "plugin-kontiner-cargo"
+	c := startCluster(t)
+	go entrance(t.Context(), c)
+	operator := c.client(t, "test", ca.RoleOperator)
+	secret := func(name string, keys ...string) {
+		t.Helper()
+		values := map[string][]byte{}
+		for _, k := range keys {
+			values[k] = []byte(rand.Text())
+		}
+		if _, err := operator.PutSecret(t.Context(), box, name, sdk.SecretUpdate{Values: values}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret("kontiner", "ca.crt", "tls.crt", "tls.key")
+	secret("settings", "KONTINER_CARGO_DATABASE_URL", "KONTINER_CARGO_KONTINER_URL", "github.pem")
+	secret("database", "password")
+	manifest, err := os.ReadFile(os.Getenv("CARGO_INSTALL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := c.client(t, "cargo", ca.RolePlatform)
+	if _, err := platform.Apply(t.Context(), manifest, sdk.ApplyOptions{}); err == nil {
+		t.Error("Kontiner Cargo itself can change its Box")
+	}
+	r, err := operator.Apply(t.Context(), manifest, sdk.ApplyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); !sdk.Terminal(r.Phase); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timeout: %+v", r)
+		}
+		if r, err = operator.OperationResult(t.Context(), r.OperationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.Phase != sdk.PhaseSucceeded {
+		t.Fatalf("got %+v", r)
+	}
+	services, err := operator.ListServices(t.Context())
+	if err != nil || len(services) != 1 || services[0].Name != "cargo" || services[0].Type == "NodePort" || services[0].NodePort != 0 || len(services[0].ShareWith) != 0 {
+		t.Errorf("more than the entrance reaches it: %+v, %v", services, err)
+	}
+	if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != 1 || list[0].Service != "cargo" || list[0].TLSRef != "cargo-tls" {
+		t.Errorf("Ingresses: %+v, %v", list, err)
+	}
+	if list, err := operator.ListVolumes(t.Context()); err != nil || len(list) != 1 || list[0].SizeBytes != 10<<30 {
+		t.Errorf("volumes: %+v, %v", list, err)
+	}
+
+	// A new certificate starts it again, and one of the host does not.
+	revision := func() uint64 {
+		t.Helper()
+		b, err := operator.GetBox(t.Context(), box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uint64(b.Revision)
+	}
+	before := revision()
+	secret("cargo-tls", "tls.crt", "tls.key")
+	time.Sleep(time.Second)
+	if now := revision(); now != before {
+		t.Errorf("the certificate of the host made revision %d of %d", now, before)
+	}
+	secret("kontiner", "ca.crt", "tls.crt", "tls.key")
+	for end := time.Now().Add(15 * time.Second); revision() == before; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a new certificate changes nothing")
+		}
+	}
+}
+
+// stored is what an operator sees before the names of the tenant acme.
+const stored = "ktn-acme--"
+
+// The real program deploys to the real master.
+func TestCargoProgram(t *testing.T) {
+	c := startCluster(t)
+	certs := t.TempDir()
+	cert, key, err := c.m.CA.IssueClient("cargo", ca.RolePlatform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"ca.crt": c.caPEM, "tls.crt": cert, "tls.key": key} {
+		if err := os.WriteFile(filepath.Join(certs, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const address = "127.0.0.1:18097"
+	env := append(os.Environ(), "KONTINER_CARGO_DATABASE_URL="+os.Getenv("KONTINER_CARGO_TEST_DATABASE_URL"),
+		"KONTINER_CARGO_LISTEN="+address, "KONTINER_CARGO_KONTINER_URL="+c.server, "KONTINER_CARGO_KONTINER_CERTS="+certs,
+		"KONTINER_CARGO_LOKI_URL="+os.Getenv("KONTINER_CARGO_TEST_LOKI_URL"), "KONTINER_CARGO_APPS_DOMAIN=apps.example.com",
+		// With the dot it is only refused when the program connects.
+		"KONTINER_CARGO_WEBHOOK_URL=https://localhost.:1/", "KONTINER_CARGO_WEBHOOK_SECRET=whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
+	program := func(args ...string) *exec.Cmd {
+		cmd := exec.Command(os.Getenv("CARGO_PROGRAM"), args...)
+		cmd.Env = env
+		return cmd
+	}
+	secret, err := program("platform-key", "create", "contract").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	serve := program()
+	serve.Stderr = &log
+	if err := serve.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = serve.Process.Signal(os.Interrupt)
+		_ = serve.Wait()
+		if t.Failed() {
+			t.Logf("the log of the program:\n%s", &log)
+			return
+		}
+		// Only now: the program writes to it while it runs.
+		if s := log.String(); !strings.Contains(s, `"type":"deployment.succeeded"`) || !strings.Contains(s, "the address is not on the public internet") ||
+			strings.Contains(s, "cannot check how full the volumes are") {
+			t.Errorf("webhooks: the log of the program:\n%s", s)
+		}
+	})
+
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		r, err := http.NewRequest(method, "http://"+address+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(secret)))
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	want := func(status int, method, path, body string) string {
+		t.Helper()
+		got, b := call(method, path, body)
+		if got != status {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, got, b, status)
+		}
+		return b
+	}
+	eventually := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(60 * time.Second); !ok(); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timeout: %s", what)
+			}
+		}
+	}
+	eventually("the program is ready", func() bool { code, _ := call("GET", "/readyz", ""); return code == 200 })
+
+	const app = "/v1/tenants/acme/projects/shop/environments/production/applications"
+	want(201, "POST", "/v1/tenants", `{"name":"acme","quota":{"cpuMillis":2000,"memoryMiB":4096,"storageMiB":20480,"boxes":4,"instances":8}}`)
+	want(201, "POST", "/v1/tenants/acme/projects", `{"name":"shop"}`)
+	want(201, "POST", "/v1/tenants/acme/projects/shop/environments", `{"name":"production"}`)
+	want(201, "POST", app, `{"name":"web","replicas":2}`)
+	var box string
+	follow := func(id string) {
+		t.Helper()
+		var d struct{ State, Reason string }
+		eventually("the deployment ends", func() bool {
+			if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/deployments/"+id, "")), &d); err != nil {
+				t.Fatal(err)
+			}
+			return d.State == "succeeded" || d.State == "failed"
+		})
+		if d.State != "succeeded" {
+			t.Fatalf("got %+v", d)
+		}
+	}
+	deploy := func(digit string) {
+		t.Helper()
+		var d struct{ ID string }
+		b := want(202, "POST", app+"/web/deployments", `{"image":"registry.lab.example/web@sha256:`+strings.Repeat(digit, 64)+`"}`)
+		if err := json.Unmarshal([]byte(b), &d); err != nil {
+			t.Fatal(err)
+		}
+		follow(d.ID)
+	}
+	operator := c.client(t, "test", ca.RoleOperator)
+	// public makes it so, or private, as somebody does who wants it at once.
+	public := func(on bool, hosts int) {
+		t.Helper()
+		b := want(200, "PATCH", app+"/web", fmt.Sprintf(`{"public":%t}`, on))
+		if strings.Contains(b, `"url"`) != on {
+			t.Errorf("public %t: %s", on, b)
+		}
+		var d struct{ ID string }
+		if err := json.Unmarshal([]byte(want(202, "POST", app+"/web/deployments", `{}`)), &d); err != nil {
+			t.Fatal(err)
+		}
+		follow(d.ID)
+		if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != hosts {
+			t.Errorf("public %t: Ingresses %+v, %v", on, list, err)
+		}
+	}
+	// Without an address it needs no entrance.
+	deploy("a")
+	if list, err := operator.ListIngresses(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("a new application has an address: %+v, %v", list, err)
+	}
+	go entrance(t.Context(), c)
+	public(true, 1)
+	secrets := func(want int) {
+		t.Helper()
+		all, err := operator.ListBoxes(context.Background())
+		if err != nil || len(all) != 1 {
+			t.Fatalf("Boxes: %+v, %v", all, err)
+		}
+		box = all[0].Name
+		list, err := operator.ListSecrets(context.Background(), box)
+		if err != nil || len(list) != want {
+			t.Errorf("got %d Secrets, %v, want %d", len(list), err, want)
+		}
+	}
+	change := func(body string) {
+		t.Helper()
+		var r struct{ Deployment struct{ ID string } }
+		if err := json.Unmarshal([]byte(want(200, "PATCH", app+"/web/variables", body)), &r); err != nil {
+			t.Fatal(err)
+		}
+		follow(r.Deployment.ID)
+	}
+	change(`{"set":[{"name":"LOG_LEVEL","value":"info","secret":false},{"name":"API_KEY","value":"one","secret":true}]}`)
+	secrets(1)
+	change(`{"set":[{"name":"API_KEY","value":"two"}]}`)
+	secrets(1) // the old one is gone
+	deploy("b")
+	var back struct{ Deployments []struct{ ID, Image string } }
+	if err := json.Unmarshal([]byte(want(200, "GET", app+"/web/rollbacks", "")), &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Deployments) != 1 || !strings.HasSuffix(back.Deployments[0].Image, strings.Repeat("a", 64)) {
+		t.Fatalf("rollbacks: %+v", back)
+	}
+	var rolled struct{ Deployment struct{ ID string } }
+	if err := json.Unmarshal([]byte(want(202, "POST", app+"/web/rollbacks", `{"deployment":"`+back.Deployments[0].ID+`"}`)), &rolled); err != nil {
+		t.Fatal(err)
+	}
+	follow(rolled.Deployment.ID)
+	secrets(1)
+	if b, err := operator.GetBox(context.Background(), box); err != nil || len(b.Workloads) != 1 || b.Workloads[0].Image != back.Deployments[0].Image {
+		t.Errorf("after the rollback: %+v, %v", b, err)
+	}
+	if b := want(200, "GET", app+"/web/status", ""); !strings.Contains(b, `"ready":2`) {
+		t.Errorf("status: %s", b)
+	}
+	boxes := func() []sdk.BoxSummary {
+		t.Helper()
+		list, err := operator.ListBoxes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if list := boxes(); len(list) != 1 || !strings.HasPrefix(list[0].Name, stored+"cargo-web-") {
+		t.Errorf("Boxes: %+v", list)
+	}
+	subdomain(t, c, operator, box, want(200, "GET", app+"/web", ""))
+	// It is private now, and one application may call it.
+	want(201, "POST", app, `{"name":"website"}`)
+	called := want(200, "PATCH", app+"/web", `{"callers":["website"]}`)
+	public(false, 0)
+	services, err := operator.ListServices(t.Context())
+	if err != nil || len(services) != 1 || len(services[0].ShareWith) != 1 || !strings.HasPrefix(services[0].ShareWith[0], stored+"cargo-website-") ||
+		services[0].TargetPort != 8080 || !strings.Contains(called, `"internalUrl":"http://web.`+strings.TrimPrefix(box, stored)+`.kontiner.internal:8080"`) {
+		t.Errorf("callers: %+v, %v, %s", services, err, called)
+	}
+	databases(t, operator, box, want, eventually)
+	logs(t, c, operator, box, func(path string) string { return want(200, "GET", app+"/web/logs"+path, "") })
+	want(202, "DELETE", app+"/web", "")
+	eventually("the application is gone", func() bool { code, _ := call("GET", app+"/web", ""); return code == 404 })
+	if list := boxes(); len(list) != 0 {
+		t.Errorf("Boxes after the delete: %+v", list)
+	}
+	if list, err := operator.ListSecrets(context.Background(), box); err != nil || len(list) != 0 {
+		t.Errorf("Secrets after the delete: %+v, %v", list, err)
+	}
+}
+
+// entrance confirms each new route, as the worker with Traefik does when that
+// has loaded it. Without this no deployment with a hostname ends.
+func entrance(ctx context.Context, c *cluster_) {
+	for ; ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		if now, err := c.m.IngressConfig(); err == nil && now.Generation > 0 {
+			_, _ = c.m.AckIngress("w1", "traefik", now.Generation)
+		}
+	}
+}
+
+// subdomain checks that the entrance gets the hostname of the application, with
+// the wildcard certificate of the operator, and that the tenant has no key.
+func subdomain(t *testing.T, c *cluster_, operator *sdk.Client, box, application string) {
+	t.Helper()
+	const host = "shop-web.apps.example.com"
+	if !strings.Contains(application, `"url":"https://`+host+`"`) {
+		t.Errorf("application: %s", application)
+	}
+	list, err := operator.ListIngresses(t.Context())
+	if err != nil || len(list) != 1 || list[0].Box != box || list[0].Host != host || list[0].Path != "/" || list[0].Service != "web" || list[0].TLSRef != "platform-wildcard" {
+		t.Fatalf("Ingresses: %+v, %v", list, err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.apps.example.com"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	route := []master.IngressRoute{{Box: list[0].Box, Host: list[0].Host, TLSRef: list[0].TLSRef}}
+	if pairs, notes := c.m.IngressTLS(route); len(pairs) != 0 || len(notes) != 1 {
+		t.Errorf("without a certificate: %d, %v", len(pairs), notes)
+	}
+	if _, err := operator.PutSecret(t.Context(), master.IngressBox, "platform-wildcard", sdk.SecretUpdate{Values: map[string][]byte{
+		"tls.crt": certPEM, "tls.key": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}}); err != nil {
+		t.Fatal(err)
+	}
+	if pairs, notes := c.m.IngressTLS(route); len(pairs) != 1 || pairs[0].Host != host || !bytes.Equal(pairs[0].Cert, certPEM) || len(notes) != 0 {
+		t.Errorf("certificate: %d, %v", len(pairs), notes)
+	}
+	secrets, err := operator.ListSecrets(t.Context(), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range secrets {
+		if s.Name == "platform-wildcard" {
+			t.Error("the tenant has the key of the certificate")
+		}
+	}
+}
+
+// logs writes as an instance does, sends that to Loki as a worker does, and
+// reads it through the program.
+func logs(t *testing.T, c *cluster_, operator *sdk.Client, box string, get func(path string) string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	all, err := operator.ListInstances(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(c.workerDir, "instances")
+	instance := ""
+	for _, in := range all {
+		if in.Box == box && in.Ready {
+			instance = in.ID
+		}
+	}
+	logDir := filepath.Join(dir, instance, "logs")
+	l, err := logbuf.OpenInstance(logDir, logbuf.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Stderr().Write([]byte("warn: a: b\n  indented\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Event("ready"); err != nil {
+		t.Fatal(err)
+	}
+	go (&agent.LogServer{API: c.worker, Dir: dir}).Run(ctx)
+
+	check := func(what, body string) bool {
+		t.Helper()
+		var got struct {
+			Lines []struct{ Instance, Stream, Text string }
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Lines) < 3 {
+			return false
+		}
+		for i, want := range [][2]string{{"stderr", "warn: a: b"}, {"stderr", "  indented"}, {"event", "ready"}} {
+			if x := got.Lines[i]; x.Instance != strings.TrimPrefix(instance, stored) || x.Stream != want[0] || x.Text != want[1] {
+				t.Errorf("%s, line %d: got %+v, want %v", what, i, x, want)
+			}
+		}
+		return true
+	}
+	if b := get("?since=1h"); !check("recent", b) {
+		t.Errorf("recent: %s", b)
+	}
+	replay := logship.Replay{Dir: logDir, Labels: logship.Labels{Box: box, Workload: "web", Worker: "w1", Instance: instance, Revision: "1"},
+		Pusher: logship.HTTPPusher{Endpoint: os.Getenv("KONTINER_CARGO_TEST_LOKI_URL")}}
+	if _, _, err := replay.Batch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b := ""
+	for range 100 {
+		if b = get("/history"); check("history", b) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Errorf("history: %s", b)
+}
+
+// databases makes a database for the application web, and deletes it.
+func databases(t *testing.T, operator *sdk.Client, application string, want func(int, string, string, string) string, eventually func(string, func() bool)) {
+	t.Helper()
+	const path = "/v1/tenants/acme/projects/shop/environments/production/"
+	want(202, "POST", path+"databases", `{"name":"main","application":"web","storageGiB":2}`)
+	var d struct {
+		State, Reason string
+		Connected     bool
+	}
+	get := func(state string) {
+		t.Helper()
+		eventually("the database is "+state, func() bool {
+			if err := json.Unmarshal([]byte(want(200, "GET", path+"databases/main", "")), &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.State == "failed" {
+				t.Fatalf("got %+v", d)
+			}
+			return d.State == state
+		})
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			instances, _ := operator.ListInstances(context.Background())
+			volumes, _ := operator.ListVolumes(context.Background())
+			b, _ := json.Marshal(map[string]any{"instances": instances, "volumes": volumes})
+			t.Logf("Kontiner has: %s", b)
+		}
+	})
+	get("succeeded")
+	if !d.Connected {
+		t.Errorf("got %+v", d)
+	}
+	services, err := operator.ListServices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := ""
+	for _, s := range services {
+		if s.Name == "postgres" {
+			box = s.Box
+			if !strings.HasPrefix(box, stored) {
+				t.Errorf("the Box %s is not in the tenant", box)
+			}
+			if len(s.ShareWith) != 1 || s.ShareWith[0] != application {
+				t.Errorf("shared with %v", s.ShareWith)
+			}
+		}
+	}
+	volume := func() int64 {
+		t.Helper()
+		all, err := operator.ListVolumes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range all {
+			if v.Name == box {
+				return v.SizeBytes
+			}
+		}
+		return -1
+	}
+	if n := volume(); n != 2<<30 {
+		t.Errorf("the volume has %d bytes", n)
+	}
+	want(202, "PATCH", path+"databases/main", `{"storageGiB":3}`)
+	get("succeeded")
+	if n := volume(); n != 3<<30 {
+		t.Errorf("the volume has %d bytes after it grew", n)
+	}
+	// web has 2 replicas with 500m, 512 MiB, and 1 GiB, and the database one with 3 GiB more.
+	if b := want(200, "GET", "/v1/tenants/acme/quota", ""); !strings.Contains(b, `"used":{"cpuMillis":1500,"memoryMiB":1536,"storageMiB":6144,"boxes":2,"instances":3},"left":{"cpuMillis":500,`) {
+		t.Errorf("quota: %s", b)
+	}
+	for name, need := range map[string][3]string{application: {"1000m", "1024Mi", "2048Mi"}, box: {"500m", "512Mi", "4096Mi"}} {
+		if l, err := operator.GetBoxLimits(context.Background(), name); err != nil || [3]string{l.CPU, l.Memory, l.Storage} != need || l.Needed.StorageBytes>>20 != map[string]int64{application: 2048, box: 4096}[name] {
+			t.Errorf("limits of %s: %+v, %v", name, l, err)
+		}
+	}
+	if b := want(200, "GET", "/v1/tenants/acme/volumes", ""); !strings.Contains(b, `"database":"main","deleted":false,"sizeMiB":3072`) {
+		t.Errorf("volumes: %s", b)
+	}
+	want(409, "PATCH", path+"databases/main", `{"cpuMillis":1001}`)
+	want(202, "DELETE", path+"databases/main", "")
+	eventually("the database is gone", func() bool { return !strings.Contains(want(200, "GET", path+"databases", ""), "main") })
+	if b := want(200, "GET", "/v1/tenants/acme/volumes", ""); !strings.Contains(b, `"database":"main","deleted":true,"sizeMiB":3072`) {
+		t.Errorf("volumes after the delete: %s", b)
+	}
+	if n := volume(); n == -1 {
+		t.Log("Kontiner deletes volumes now: K-13")
+	}
+}

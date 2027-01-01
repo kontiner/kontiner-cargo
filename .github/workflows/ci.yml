@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make check
+      - run: make contract
+  # Apart, because a new vulnerability can fail it without a change here.
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make vuln
+
+  # Each commit on main that changes more than documentation: the image goes to
+  # ghcr.io first, and then the tag and the release are made.
+  release:
+    needs: go
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag and the release
+      packages: write # the image
+    # Two at once would take the same version.
+    concurrency:
+      group: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Choose the version
+        run: |
+          tag=$(scripts/next-release.sh)
+          echo "TAG=$tag" >>"$GITHUB_ENV"
+          echo "${tag:-No release: only documentation changed, or a newer commit is released.}" >>"$GITHUB_STEP_SUMMARY"
+      - name: Build and push the image
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/$GITHUB_REPOSITORY
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --push --platform linux/amd64,linux/arm64 --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            --metadata-file "$RUNNER_TEMP/image.json" -f install/Containerfile -t "$image:$TAG" .
+          echo "IMAGE=$image:$TAG@$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_ENV"
+      - name: Tag and release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-box.sh "$IMAGE" >"$RUNNER_TEMP/box.yaml"
+          gh release create "$TAG" "$RUNNER_TEMP/box.yaml" install/harbor-backup.sh \
+            --target "$GITHUB_SHA" --title "Kontiner Cargo $TAG" --generate-notes --notes "Image: \`$IMAGE\`
+
+          \`box.yaml\` has this image. Change the host in it, and follow the [guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/install/README.md)."
