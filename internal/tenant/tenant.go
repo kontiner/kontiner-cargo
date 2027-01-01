@@ -109,7 +109,9 @@ func deleteAll(ctx context.Context, db database.DB, name string) error {
 	if _, err := db.Exec(ctx, "DELETE FROM api_keys WHERE tenant = $1", name); err != nil {
 		return err
 	}
-	if _, err := db.Exec(ctx, "DELETE FROM operations WHERE tenant = $1 AND finished_at IS NOT NULL", name); err != nil {
+	// Applications and databases keep theirs, so this fails while there are any.
+	err := store.Deleted(db.Exec(ctx, "DELETE FROM operations WHERE tenant = $1 AND finished_at IS NOT NULL", name))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	for _, table := range []string{"github_links", "github_installations"} {

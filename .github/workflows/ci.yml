@@ -72,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           scripts/release-box.sh "$IMAGE" >"$RUNNER_TEMP/box.yaml"
-          gh release create "$TAG" "$RUNNER_TEMP/box.yaml" install/harbor-backup.sh \
+          gh release create "$TAG" "$RUNNER_TEMP/box.yaml" install/harbor-backup.sh postman.json \
             --target "$GITHUB_SHA" --title "Kontiner Cargo $TAG" --generate-notes --notes "Image: \`$IMAGE\`
 
           \`box.yaml\` has this image. Change the host in it, and follow the [guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/install/README.md)."
