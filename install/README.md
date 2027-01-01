@@ -1,10 +1,38 @@
 # Install Kontiner Cargo
 
-Kontiner Cargo runs in the cluster that it uses, as the system Box `plugin-kontiner-cargo` with its own PostgreSQL. Only an operator can read or change that Box. You need Kontiner v0.1.82 or newer, `kt` with an operator identity, and the entrance (`kt setup traefik`).
+Kontiner Cargo runs in the cluster that it uses, as the system Box `plugin-kontiner-cargo` with its own PostgreSQL. Only an operator can read or change that Box. You need `kt` with an operator identity, and the entrance (`kt setup traefik`).
 
 This was tried with the real master of Kontiner in tests and with containers on one computer, not on a real cluster yet.
 
-## 1. The image
+## With kt setup cargo
+
+Needs Kontiner v0.1.84 or newer, and a release of Kontiner Cargo after v0.1.0.
+
+1. Make a directory with one file for each setting, with its name. The [README](../README.md) lists them. `kt` adds the address and password of the database, the address of Kontiner, and `KONTINER_CARGO_URL`.
+
+   ```sh
+   umask 077; mkdir settings
+   echo 'apps.example.com' > settings/KONTINER_CARGO_APPS_DOMAIN
+   cp ~/Downloads/NAME.private-key.pem settings/github.pem      # of the GitHub App
+   # and so on
+   ```
+
+2. Save a classic token of GitHub with only `read:packages` in the file `token`. The image is private, and the cluster keeps this token to pull it.
+3. Install, and do what the command says at the end:
+
+   ```sh
+   kt setup cargo --host cargo.example.com --settings settings --username GITHUB-USER --token-file token
+   ```
+
+Keep `settings` in a safe place: the cluster does not give it back. To update, run `kt setup cargo --username GITHUB-USER --token-file token`. That also renews the certificate of Kontiner Cargo, so do it at least every 10 months. Kontiner has [the details](https://github.com/savana-id/kontiner/blob/main/docs/cargo.md).
+
+[Backup](#backup) is the same for both ways. After a restore, pass the new volume with `--volume`.
+
+## By hand
+
+For an image of your own, or changes in the Box that `kt setup cargo` would replace. Needs Kontiner v0.1.83 or newer.
+
+### 1. The image
 
 Each [release](https://github.com/savana-id/kontiner-cargo/releases) has an image for amd64 and arm64 on `ghcr.io`, and a `box.yaml` with its digest. Use that file in the steps below.
 
@@ -25,7 +53,7 @@ docker push registry.example.com/kontiner-cargo:1      # prints the digest
 
 Do not use the Harbor that Kontiner Cargo manages: if it is down, Kontiner Cargo could not start.
 
-## 2. Its certificate
+### 2. Its certificate
 
 On the master. The certificate is valid for a year.
 
@@ -40,7 +68,7 @@ kt secret set plugin-kontiner-cargo kontiner \
   --from-file ca.crt=cargo-1/ca.crt --from-file tls.crt=cargo-1/client.crt --from-file tls.key=cargo-1/client.key
 ```
 
-## 3. The settings
+### 3. The settings
 
 One file for each setting, with its name. The [README](../README.md) lists them.
 
@@ -65,7 +93,7 @@ kt secret set plugin-kontiner-cargo database --from-file password=password
 - Keep `settings` and `password` in a safe place. `kt secret set` replaces the whole Secret, so send all files again when you change one. That starts Kontiner Cargo again without a gap.
 - The password is used once, when the database is made. A new one in the Secret does not change it.
 
-## 4. The Box
+### 4. The Box
 
 In `box.yaml`, change the host. Then:
 
@@ -83,7 +111,7 @@ Do that after each renewal too. Get it with Certbot, for example. Do not use `pl
 
 Only the entrance reaches the plain HTTP port of Kontiner Cargo, and only its own Box reaches the database. Tenants can call its public address like anybody else.
 
-## 5. The first key
+### 5. The first key
 
 ```sh
 kt get instances -b plugin-kontiner-cargo
@@ -105,7 +133,7 @@ sudo kt backup restore kontiner-cargo-data --as kontiner-cargo-data-2 --identity
 
 Write the new name in both places in `box.yaml`, and apply it. What customers did after the backup is then unknown to Kontiner Cargo: applications go on running, but newer ones cannot be seen or deleted with it, and keys that were revoked since then work again. Look at `kt get boxes`, and revoke those keys again.
 
-## Renew its certificate
+## Renew its certificate by hand
 
 Once a year, before it ends. Make a new one next to the old one. `kt master user rotate` would revoke the old one at once.
 
@@ -113,6 +141,6 @@ Once a year, before it ends. Make a new one next to the old one. `kt master user
 2. Wait until that is done, with `kt get box plugin-kontiner-cargo`, and look at a tenant's quota: `curl … https://cargo.example.com/v1/tenants/NAME/quota`. That asks the cluster.
 3. Only now revoke the old one, on the master: `sudo kt master user revoke cargo-1 --data-dir /var/lib/kontiner-master`. An open connection keeps the certificate that it began with, so an instance from before step 1 would lose its access.
 
-## Update
+## Update by hand
 
 Take `box.yaml` from the new release, make your changes again, and apply it. The new version updates the tables when it starts, while the old one still runs. If it does not become ready, Kontiner goes back to the old one.

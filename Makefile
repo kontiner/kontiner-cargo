@@ -1,4 +1,4 @@
-.PHONY: check fmt vet test build contract vuln
+.PHONY: check fmt vet test build contract vuln postman
 
 check: fmt vet test build
 
@@ -23,3 +23,7 @@ vuln:
 # upgrade of github.com/savana-id/kontiner.
 contract:
 	scripts/contract.sh
+
+# Writes postman.json after a change of internal/server/openapi.yaml.
+postman:
+	KONTINER_CARGO_WRITE_POSTMAN=1 go test -count=1 -run '^TestPostman$$' ./internal/server

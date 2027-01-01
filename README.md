@@ -22,7 +22,7 @@ To run it in a cluster, see [install](install/README.md).
 | `KONTINER_CARGO_LISTEN` | `:8080` | Address to listen on, with plain HTTP |
 | `KONTINER_CARGO_DATABASE_URL` | none, required | PostgreSQL, such as `postgres://user:password@host/name` |
 | `KONTINER_CARGO_KONTINER_URL` | none | The API of Kontiner, such as `https://10.0.0.5:6443` |
-| `KONTINER_CARGO_KONTINER_CERTS` | none | Directory with `ca.crt`, `tls.crt`, and `tls.key` for it, with the role `platform` (Kontiner v0.1.80 or newer). A renewed certificate is used without a restart |
+| `KONTINER_CARGO_KONTINER_CERTS` | none | Directory with `ca.crt`, `tls.crt`, and `tls.key` for it, with the role `platform` (Kontiner v0.1.83 or newer). A renewed certificate is used without a restart |
 | `KONTINER_CARGO_APPS_DOMAIN` | none | Every public application gets a [subdomain](#subdomains) of it, such as `apps.example.com` |
 | `KONTINER_CARGO_LOKI_URL` | none | The Loki of the cluster, for older logs, such as `http://10.0.0.5:30310` after `kt setup monitoring` |
 | `KONTINER_CARGO_WEBHOOK_URL` | none | The address of the website that is told about events, such as `https://example.com/webhooks`. Only HTTPS, and not in a private network |
@@ -38,6 +38,14 @@ To run it in a cluster, see [install](install/README.md).
 ### API
 
 [`openapi.yaml`](internal/server/openapi.yaml) describes the API. The program serves it at `/openapi.yaml`, without a key. The tests fail when a route is not in it, or when an answer differs from it.
+
+[`postman.json`](postman.json) is a collection for [Postman](https://www.postman.com) with every request. Import it, and set the variables `baseUrl` and `key`, such as to a platform key. Other variables have the names of the tenant, project, and so on, and some requests save an ID for later ones.
+
+- **Put the key only in the current value of the variable:** Postman sends the other one to its servers, and to whoever you share the collection with.
+- **Do not run the whole collection at once.** It also deletes what it made.
+- Put the digest of a real image in the body of "Deploy an image".
+
+`make postman` writes it again after a change of `openapi.yaml`, and the tests fail until then.
 
 ### Keys
 

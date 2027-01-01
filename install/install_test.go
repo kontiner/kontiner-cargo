@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -211,6 +212,14 @@ func TestImage(t *testing.T) {
 				t.Fatalf("%s is not ready:\n%s", as, log)
 			}
 		}
+	}
+	// kt setup cargo installs the Box that is in the image.
+	made := docker("create", "localhost/"+name)
+	clean("rm", "-f", made)
+	docker("cp", made+":/box.yaml", filepath.Join(dir, "box.yaml"))
+	inImage, _ := os.ReadFile(filepath.Join(dir, "box.yaml"))
+	if box, err := os.ReadFile("box.yaml"); err != nil || !bytes.Equal(inImage, box) {
+		t.Errorf("box.yaml in the image differs: %v", err)
 	}
 	all := workloads(t)
 	run("postgres", all["postgres"].Image, all["postgres"])

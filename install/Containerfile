@@ -13,6 +13,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /kontiner-cargo /kontiner-cargo
+# kt setup cargo reads it from here.
+COPY install/box.yaml /box.yaml
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/kontiner-cargo"]
