@@ -85,6 +85,8 @@ curl -H "Authorization: Bearer $KEY" https://cargo.example.com/v1/tenants
 
 The database is the volume `kontiner-cargo-data`. [`kt backup`](https://github.com/savana-id/kontiner/blob/main/docs/backup.md) on the node that runs it copies it every day. **Set that up before customers use it,** and see that the volume is in `sudo kt backup list`. The Secrets are in the backup of the master.
 
+Harbor needs [a backup of its own](HARBOR.md).
+
 To restore, on the node that will run it:
 
 ```sh
