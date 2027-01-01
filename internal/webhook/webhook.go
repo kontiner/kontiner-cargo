@@ -25,7 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database"
 )
 
 // Record stores an event. db is the transaction that makes it happen, so that

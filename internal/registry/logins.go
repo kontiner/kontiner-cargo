@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 // lifetime of a login. It is longer than that of the token, so that the token

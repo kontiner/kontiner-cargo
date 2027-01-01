@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/github"
 )
 
 const (

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/registry"
-	"github.com/savana-id/kontiner-cargo/internal/webhook"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/webhook"
 )
 
 // Config holds the settings of the program.

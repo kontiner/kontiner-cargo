@@ -18,8 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
 )
 
 var secret = secretPrefix + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))

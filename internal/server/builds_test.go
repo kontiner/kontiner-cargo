@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/savana-id/kontiner-cargo/internal/build"
+	"github.com/kontiner/kontiner-cargo/internal/build"
 )
 
 const (

@@ -17,7 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
 )
 
 func files(m map[string]string) fs.FS {

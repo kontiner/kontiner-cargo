@@ -17,7 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
 )
 
 type description struct {

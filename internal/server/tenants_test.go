@@ -15,8 +15,8 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/link"
 )
 
 // want sends a request and checks the status.

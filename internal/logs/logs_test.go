@@ -10,7 +10,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner/kontinertest"
 )
 
 func texts(lines []Line) (l []string) {

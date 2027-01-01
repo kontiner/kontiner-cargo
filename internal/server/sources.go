@@ -8,11 +8,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/build"
-	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/build"
+	"github.com/kontiner/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 func (s *Server) sourceRoutes() {

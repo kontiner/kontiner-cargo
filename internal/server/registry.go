@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/build"
-	"github.com/savana-id/kontiner-cargo/internal/github"
-	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/build"
+	"github.com/kontiner/kontiner-cargo/internal/github"
+	"github.com/kontiner/kontiner-cargo/internal/input"
 )
 
 var errNoRegistry = errors.New("no registry is set")

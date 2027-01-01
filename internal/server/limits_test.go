@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/logs"
+	"github.com/kontiner/kontiner-cargo/internal/logs"
 )
 
 // slowly sends the head of a request, and only a part of its body.

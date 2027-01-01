@@ -15,10 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
-	"github.com/savana-id/kontiner-cargo/internal/store"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
 type fixture struct {

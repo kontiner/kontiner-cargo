@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/input"
 )
 
 // ErrUnavailable means that GitHub did not answer as expected.

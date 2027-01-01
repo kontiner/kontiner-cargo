@@ -1,6 +1,6 @@
 # Kontiner Cargo
 
-An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/savana-id/kontiner). It has no web interface: bring your own.
+An API, with MCP, to deploy applications from GitHub on [Kontiner](https://github.com/kontiner/kontiner). It has no web interface: bring your own.
 
 **Status: just started, not usable yet.** It has been tested only against copies of GitHub, Harbor, and a cluster, not the real ones. See the [plan](PLAN.md) and the [tasks](TASKS.md).
 
@@ -78,7 +78,7 @@ Do this in the cluster before you set the domain:
 
 1. Install the entrance with `kt setup traefik`, on ports 80 and 443.
 2. Point the DNS name `*.apps.example.com` at its node.
-3. Get the wildcard certificate with `scripts/renew-wildcard.sh` of Kontiner, every day ([guide](https://github.com/savana-id/kontiner/blob/main/docs/tenants.md#wildcard-https)).
+3. Get the wildcard certificate with `scripts/renew-wildcard.sh` of Kontiner, every day ([guide](https://github.com/kontiner/kontiner/blob/main/docs/tenants.md#wildcard-https)).
 
 The deployment of a public application succeeds only when the entrance has its address. If the entrance is missing or down, deployments fail after 10 minutes, and what ran before stays.
 
