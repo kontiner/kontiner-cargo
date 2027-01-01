@@ -19,7 +19,8 @@ import (
 )
 
 type action struct {
-	Inputs map[string]struct {
+	Description string
+	Inputs      map[string]struct {
 		Required bool
 		Default  string
 	}
