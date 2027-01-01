@@ -166,7 +166,9 @@ Old images are deleted every hour. For each application, these stay: the last fi
 
 Each application pulls with an account of its own, which can only pull from its tenant's project. It is a Secret in the Box of the application, and is replaced every 30 days without a restart. It ends by itself after 90 days: if Kontiner Cargo does not run for two months, applications can no longer start on a node that does not have their image. So do not sign in the workers to this registry with `kt worker registry-login`: then every Box on them could pull the images of all tenants.
 
-This was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0. [TRIAL.md](TRIAL.md) says how to try it, with GitHub and Kontiner.
+**Back it up every day**, and try a restore: [install/HARBOR.md](install/HARBOR.md) says how. After a restore, its numbers of accounts must be moved on before Kontiner Cargo uses it again, or that can delete the account of another customer.
+
+Kontiner Cargo itself was not tried with a real Harbor yet, only with a copy that has the rules of the source of Harbor 2.15.0. [TRIAL.md](TRIAL.md) says how to try it, with GitHub and Kontiner.
 
 ### Builds from GitHub
 

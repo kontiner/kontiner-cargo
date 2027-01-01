@@ -91,7 +91,7 @@ harbor "admin:$HARBOR_ADMIN" POST /robots '{"name":"kontiner-cargo","level":"sys
 
 The last answer has `name` and `secret`. The secret is not shown again.
 
-**Check 1: may this account make others?** This was the largest doubt. If a step fails, stop here, and write down its answer.
+**Check 1: may this account make others?** All of this worked with Harbor 2.15.0 in containers on one computer. If a step fails, stop here, and write down its answer.
 
 ```sh
 read -rsp 'Secret of the robot: ' SECRET; echo
