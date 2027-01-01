@@ -1,7 +1,7 @@
 # The workflow that Kontiner Cargo writes into a repository calls this action at
 # the commit of its own release (internal/github/workflow.yml).
 name: Kontiner Cargo
-description: Build the image of an application, push it, and deploy it with Kontiner Cargo. Kontiner Cargo writes the workflow that uses this.
+description: Build an application on GitHub, push its image, and deploy it with Kontiner Cargo, which writes the workflow for this.
 author: kontiner
 branding:
   icon: upload-cloud
