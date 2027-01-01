@@ -1,6 +1,7 @@
 package github
 
 import (
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 )
 
 func TestWorkflow(t *testing.T) {
+	actionCommit = strings.Repeat("a", 40)
+	defer func() { actionCommit = "" }()
 	text := Workflow(Target{Project: "shop", Environment: "production", Application: "web"}, "https://cargo.example.com", "release/1.0", "apps/web")
 	// To check it with other programs, such as actionlint.
 	if file := os.Getenv("WORKFLOW_FILE"); file != "" {
@@ -22,10 +25,9 @@ func TestWorkflow(t *testing.T) {
 		}
 		Permissions map[string]string
 		Jobs        map[string]struct {
-			Env   map[string]string
 			Steps []struct {
 				Uses, Run string
-				Env       map[string]string
+				With      map[string]string
 			}
 		}
 	}
@@ -34,8 +36,9 @@ func TestWorkflow(t *testing.T) {
 	}
 	build := w.Jobs["build"]
 	if strings.Contains(text, "@@") || !strings.HasPrefix(text, marker) || len(w.On.Push.Branches) != 1 || w.On.Push.Branches[0] != "release/1.0" ||
-		len(w.Permissions) != 2 || w.Permissions["contents"] != "read" || build.Env["CARGO_URL"] != "https://cargo.example.com" ||
-		build.Steps[1].Env["DIRECTORY"] != "apps/web" || build.Steps[1].Env["IMAGE"] != "shop/production/web" {
+		len(w.Permissions) != 2 || w.Permissions["contents"] != "read" ||
+		len(build.Steps) != 2 || build.Steps[1].Uses != "kontiner/kontiner-cargo@"+actionCommit || !maps.Equal(build.Steps[1].With, map[string]string{
+		"cargo-url": "https://cargo.example.com", "application": "shop/production/web", "directory": "apps/web"}) {
 		t.Errorf("got %s", text)
 	}
 	for _, s := range build.Steps {
@@ -45,6 +48,30 @@ func TestWorkflow(t *testing.T) {
 		if s.Uses != "" && len(s.Uses[strings.Index(s.Uses, "@")+1:]) != 40 {
 			t.Errorf("%s is not pinned to a commit", s.Uses)
 		}
+	}
+
+	// GitHub only warns about an input that the action does not have.
+	a := readAction(t)
+	for name := range build.Steps[1].With {
+		if _, ok := a.Inputs[name]; !ok {
+			t.Errorf("action.yml has no input %s", name)
+		}
+	}
+	for name, in := range a.Inputs {
+		if _, ok := build.Steps[1].With[name]; in.Required && !ok {
+			t.Errorf("the workflow does not set %s", name)
+		}
+	}
+	for _, s := range a.Runs.Steps {
+		if strings.Contains(s.Run, "${{") {
+			t.Error("GitHub would write a value into the shell script of the action")
+		}
+	}
+}
+
+func TestActionOfAnUnknownCommit(t *testing.T) {
+	if uses, pinned := Action(); uses != "kontiner/kontiner-cargo@main" || pinned {
+		t.Errorf("got %s, %t", uses, pinned)
 	}
 }
 

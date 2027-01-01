@@ -95,6 +95,9 @@ func run() error {
 		if app, err = github.New(cfg.GitHub); err != nil {
 			return err
 		}
+		if action, pinned := github.Action(); !pinned {
+			log.Warn("this program does not know its commit, so new workflows use an action that can change", "action", action)
+		}
 	}
 
 	var images *registry.Registry

@@ -1,0 +1,44 @@
+# The workflow that Kontiner Cargo writes into a repository calls this action at
+# the commit of its own release (internal/github/workflow.yml).
+name: Kontiner Cargo
+description: Build the image of an application, push it, and deploy it with Kontiner Cargo. Kontiner Cargo writes the workflow that uses this.
+author: kontiner
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  cargo-url:
+    description: Address of Kontiner Cargo, such as https://cargo.example.com
+    required: true
+  application:
+    description: PROJECT/ENVIRONMENT/APPLICATION
+    required: true
+  directory:
+    description: Directory of the application in the repository, with its Dockerfile if it has one
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Build and push
+      id: push
+      shell: bash
+      env:
+        CARGO_URL: ${{ inputs.cargo-url }}
+        IMAGE: ${{ inputs.application }}
+        DIRECTORY: ${{ inputs.directory }}
+        RAILPACK: "0.46.2"
+        RAILPACK_SHA256: "95342c705a29a0bed31108d03726dbdfb9d4e128464926e13430ce2cf3ebca6c"
+        RAILPACK_FRONTEND: "ghcr.io/railwayapp/railpack-frontend:v0.46.2@sha256:89ecf01c32063c9b554e775e6dd47e35bc27f8645edb00350d6ed1caf0585a0a"
+      run: bash "$GITHUB_ACTION_PATH/action/build.sh"
+
+    - name: Give the permission back
+      if: always() && steps.push.outputs.username != ''
+      shell: bash
+      env:
+        CARGO_URL: ${{ inputs.cargo-url }}
+        REGISTRY: ${{ steps.push.outputs.registry }}
+        USERNAME: ${{ steps.push.outputs.username }}
+      run: bash "$GITHUB_ACTION_PATH/action/give-back.sh"

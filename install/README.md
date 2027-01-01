@@ -17,16 +17,15 @@ Needs Kontiner v0.1.84 or newer, and a release of Kontiner Cargo after v0.1.0.
    # and so on
    ```
 
-2. Save a classic token of GitHub with only `read:packages` in the file `token`. The image is private, and the cluster keeps this token to pull it.
-3. Install, and do what the command says at the end:
+2. Install, and do what the command says at the end:
 
    ```sh
-   kt setup cargo --host cargo.example.com --settings settings --username GITHUB-USER --token-file token
+   kt setup cargo --host cargo.example.com --settings settings --image ghcr.io/kontiner/kontiner-cargo
    ```
 
-Kontiner v0.1.84 looks for the image under the earlier name of the organization, and says `NAME_UNKNOWN` or `MANIFEST_UNKNOWN`. At the first install, add `--image ghcr.io/kontiner/kontiner-cargo`. Updates keep it.
+Kontiner v0.1.84 looks for the image under the earlier name of the organization, and says `NAME_UNKNOWN` or `MANIFEST_UNKNOWN`. So the first install needs `--image`. Updates keep it. The image is public. For a private copy of your own, add `--username` and `--token-file`.
 
-Keep `settings` in a safe place: the cluster does not give it back. To update, run `kt setup cargo --username GITHUB-USER --token-file token`. That also renews the certificate of Kontiner Cargo, so do it at least every 10 months. Kontiner has [the details](https://github.com/kontiner/kontiner/blob/main/docs/cargo.md).
+Keep `settings` in a safe place: the cluster does not give it back. To update, run `kt setup cargo`. That also renews the certificate of Kontiner Cargo, so do it at least every 10 months. Kontiner has [the details](https://github.com/kontiner/kontiner/blob/main/docs/cargo.md).
 
 [Backup](#backup) is the same for both ways. After a restore, pass the new volume with `--volume`.
 
@@ -38,7 +37,7 @@ For an image of your own, or changes in the Box that `kt setup cargo` would repl
 
 Each [release](https://github.com/kontiner/kontiner-cargo/releases) has an image for amd64 and arm64 on `ghcr.io`, and a `box.yaml` with its digest. Use that file in the steps below.
 
-The package is private, as the repository is. So the cluster needs a token of GitHub with only `read:packages`:
+The image is public. For a private copy of your own, the cluster needs a token, which for GitHub is a classic one with only `read:packages`:
 
 ```sh
 kt secret set plugin-kontiner-cargo ghcr --from-literal registry=ghcr.io --from-literal username=GITHUB-USER --from-file password=token
@@ -49,9 +48,11 @@ Then add `imagePullSecrets: [{ref: ghcr}]` to the workload `cargo`, below its `i
 To build your own image instead, push it to a registry that the workers can read, and write it with its digest in `install/box.yaml`:
 
 ```sh
-docker build -f install/Containerfile -t registry.example.com/kontiner-cargo:1 .
+docker build -f install/Containerfile --build-arg COMMIT=$(git rev-parse HEAD) -t registry.example.com/kontiner-cargo:1 .
 docker push registry.example.com/kontiner-cargo:1      # prints the digest
 ```
+
+`COMMIT` must be on GitHub in `kontiner/kontiner-cargo`: the builds of customers use `action.yml` from there. Without it, they use the one on `main`, which can change.
 
 Do not use the Harbor that Kontiner Cargo manages: if it is down, Kontiner Cargo could not start.
 

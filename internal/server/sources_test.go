@@ -36,7 +36,7 @@ func (a registryAPI) application(key, tenant, repository string, installation in
 func TestConnectARepository(t *testing.T) {
 	a := newRegistryAPI(t) // is connected
 	text := a.gh.Files()[workflowFile]
-	if !strings.Contains(text, `branches: ["main"]`) || !strings.Contains(text, `CARGO_URL: "`+cargoURL+`"`) || !strings.Contains(text, `DIRECTORY: "."`) {
+	if !strings.Contains(text, `branches: ["main"]`) || !strings.Contains(text, `cargo-url: "`+cargoURL+`"`) || !strings.Contains(text, `directory: "."`) {
 		t.Fatalf("got %s", text)
 	}
 	if b := a.want(200, "viewer", "GET", sourcePath, ""); !strings.HasPrefix(b, `{"installationId":7,"repository":"siti/shop","branch":"main","directory":".","workflow":"`+workflowPath+`","connectedAt":`) {
@@ -60,7 +60,7 @@ func TestConnectARepository(t *testing.T) {
 	// A new directory changes the file. A new branch or repository moves it.
 	a.gh.Pick(7, 72, "siti/blog")
 	for i, c := range []struct{ body, file, want string }{
-		{`{"installationId":7,"repository":"siti/shop","directory":"apps/web"}`, workflowFile, `DIRECTORY: "apps/web"`},
+		{`{"installationId":7,"repository":"siti/shop","directory":"apps/web"}`, workflowFile, `directory: "apps/web"`},
 		{`{"installationId":7,"repository":"siti/shop","branch":"release/1.0"}`, "siti/shop@release/1.0/" + workflowPath, `branches: ["release/1.0"]`},
 		{`{"installationId":7,"repository":"siti/blog"}`, "siti/blog@main/" + workflowPath, `branches: ["main"]`},
 	} {
