@@ -7,7 +7,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
 )
 
 var _ kontiner.Cluster = (*Cluster)(nil)

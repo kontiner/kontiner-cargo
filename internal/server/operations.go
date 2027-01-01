@@ -3,9 +3,9 @@ package server
 import (
 	"net/http"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
 )
 
 func (s *Server) operationRoutes() {

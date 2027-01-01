@@ -19,7 +19,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
 )
 
 // Cluster has a Fake for each tenant.

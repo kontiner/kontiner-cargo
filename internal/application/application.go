@@ -14,12 +14,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner"
-	"github.com/savana-id/kontiner-cargo/internal/link"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner"
+	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 // ErrDeleting is the answer to a change of an application or database that is

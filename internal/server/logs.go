@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/input"
-	"github.com/savana-id/kontiner-cargo/internal/logs"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/input"
+	"github.com/kontiner/kontiner-cargo/internal/logs"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 func (s *Server) logRoutes() {

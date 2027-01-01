@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/activity"
-	"github.com/savana-id/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/activity"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
 )
 
 var errUsage = errors.New(`usage:

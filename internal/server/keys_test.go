@@ -14,12 +14,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/savana-id/kontiner-cargo/internal/auth"
-	"github.com/savana-id/kontiner-cargo/internal/database"
-	"github.com/savana-id/kontiner-cargo/internal/database/dbtest"
-	"github.com/savana-id/kontiner-cargo/internal/kontiner/kontinertest"
-	"github.com/savana-id/kontiner-cargo/internal/link"
-	"github.com/savana-id/kontiner-cargo/internal/tenant"
+	"github.com/kontiner/kontiner-cargo/internal/auth"
+	"github.com/kontiner/kontiner-cargo/internal/database"
+	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
+	"github.com/kontiner/kontiner-cargo/internal/kontiner/kontinertest"
+	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
 // api is a server with the tenants acme and other, and a key of each role.

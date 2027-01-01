@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/github/githubtest"
-	"github.com/savana-id/kontiner-cargo/internal/registry"
-	"github.com/savana-id/kontiner-cargo/internal/registry/harbortest"
+	"github.com/kontiner/kontiner-cargo/internal/github/githubtest"
+	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/registry/harbortest"
 )
 
 const cargoURL = "https://cargo.example.com"

@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/application"
 )
 
 const (

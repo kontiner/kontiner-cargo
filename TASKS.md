@@ -3,7 +3,7 @@
 The [plan](PLAN.md) has the design and the reasons. This file has the work, in the order in which we do it: work from the top.
 
 - **Status:** `[ ]` to do, `[~]` in progress, `[x]` done.
-- **Needs** names the tickets that must be done first. `K-…` tickets are changes in [Kontiner](https://github.com/savana-id/kontiner) itself.
+- **Needs** names the tickets that must be done first. `K-…` tickets are changes in [Kontiner](https://github.com/kontiner/kontiner) itself.
 - Each ticket has its own branch, named after it, such as `feat/cargo-1-server`. It merges into `work/local`. `work/local` merges into `main` when development is done.
 - A question or something to confirm is a nested ticket marked **[CHATGPT]**, such as CARGO-16.1. The answer is written under it, and then it is checked off. A ticket is not done while a question under it is open.
 - Numbers never change. A new ticket gets the next free number, wherever it stands in the list.
@@ -99,9 +99,9 @@ The plan puts tenants in Kontiner first, and Kontiner has them since v0.1.80, as
 
 ## Stage 2: changes in Kontiner
 
-This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Verification on a live cluster is still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the branch `fix/tenant-review`, which starts from that commit: [pull request 116](https://github.com/savana-id/kontiner/pull/116), merged and released in v0.1.80.
+This work is done in the Kontiner repository, with its own tickets there. It is listed here because later tickets wait for it. For K-3 through K-14, checkmarks track local implementation. Kontiner commit `4ecbc40` on `codex/cargo-stage-2` passed tests in 55 Go packages, vet and build. Verification on a live cluster is still pending. The commit was reviewed on 2026-12-31: all 55 packages pass, and the review added K-15 to K-19. These are fixed on the branch `fix/tenant-review`, which starts from that commit: [pull request 116](https://github.com/kontiner/kontiner/pull/116), merged and released in v0.1.80.
 
-- [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/savana-id/kontiner/pull/94).
+- [x] **K-1 Updates without failed requests.** Done in [#94](https://github.com/kontiner/kontiner/pull/94).
 - [x] **K-2 Limits per Box and volume sizes.** Done, in v0.1.79.
 - [x] **K-3 Tenants: names, then roles.** Includes Platform, tenant admin and tenant deployer roles. *Needs: nothing.*
   - [x] **K-3.1 [CHATGPT]** How are names stored: does the tenant `default` stay as it is (recommended in Kontiner's plan), or does everything move?
@@ -110,7 +110,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
     - Implementation started in a separate worktree to preserve the long-run baseline.
 - [x] **K-4 Tenants: network.** No `shareWith` across tenants. No access to nodes, private networks, metadata addresses, or port 25. *Needs: K-3.*
 - [x] **K-5 Tenants: quotas.** *Needs: K-3.*
-- [x] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/savana-id/kontiner/pull/113)). *Needs: K-3.*
+- [x] **K-6 One tenant per hostname.** A hostname with its path already belongs to one Box ([#113](https://github.com/kontiner/kontiner/pull/113)). *Needs: K-3.*
 - [x] **K-7 Labels on a Box.** For project and environment. Labels are stored with each revision. *Needs: nothing.*
 - [x] **K-8 A Job without a schedule.** For example for database migrations. *Needs: nothing.*
 - [x] **K-9 Certificates from Let's Encrypt.** With a wildcard certificate. *Needs: nothing.*
@@ -144,6 +144,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 
 - [x] **K-24 `kt setup cargo`.** Installs and updates Kontiner Cargo in one command: its certificate, the password of its database, its settings, the token for the image, and the Box of a release. In Kontiner since v0.1.84, for Kontiner Cargo v0.1.1 or newer. Tested with the real master and a private registry, and with `--print` against the real release on ghcr.io. The install on a cluster is CARGO-23.3. *Needs: CARGO-23.4.*
   - The token needs only `read:packages`. Reading `box.yaml` from a private release would need `repo`, which can also write to every repository, and the token is stored in the cluster.
+- [ ] **K-25 Use the new name of the organization.** `kt setup cargo` of v0.1.84 has `ghcr.io/savana-id/kontiner-cargo` as its default, where no image is any more, so a first install needs `--image`. An existing install keeps its image, so look at what an update does with the old name. Rename the Go module too, and then the imports here. Until then, whoever registers the old name could publish under it. *Needs: nothing.*
 
 ## Stage 3: the first version
 
@@ -197,6 +198,7 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
     - Found: a restored Harbor gives the numbers of accounts from after the backup to new ones, and Kontiner Cargo deletes accounts by number. The guide skips those numbers.
 - [ ] **CARGO-37 A build that is run again keeps its earlier deployment in the list.** Found in the first real trial, on 2027-01-02. "docker 2" was built and deployed, then "docker 3". When the run of "docker 2" was started again on GitHub, it was rightly not deployed. But `GET …/builds` then showed "docker 2" only as attempt 2, "not the newest of the branch any more", as if it had never been deployed. The table `builds` has one row for each run, and a new attempt clears its `image`, `deployment`, and `not_deployed`. The deployment itself is not lost: `GET …/rollbacks` still has it, and rolling back to it worked. Show what became of each attempt, or keep the earlier deployment beside the new answer, with a test that runs an old build again. *Needs: CARGO-18.*
 - [x] **CARGO-38 Wait for the database at the start.** Found in the first real trial, on 2027-01-02: the first `kt setup cargo` failed. Kontiner Cargo starts together with its PostgreSQL, and stopped at once because that was still fetching its image. Without an earlier revision to go back to, Kontiner then stopped both, and the fetch with them. Now the program waits up to five minutes, and says so in its log. A wrong password or a missing database still ends it at once. Tested with a PostgreSQL that starts to answer later, not with a new install on a cluster. *Needs: CARGO-2.*
+- [x] **CARGO-39 The organization is now `kontiner` on GitHub.** It was `savana-id`. The links, the Go module, and the guides here use the new name. The module of Kontiner itself is still `github.com/savana-id/kontiner`, so its imports stay until K-25. The release after v0.1.1 failed because the name changed while it ran; the workflow takes the name from GitHub, so it needs no change. *Needs: nothing.*
 - [ ] **CARGO-25 Accept the first version.** On a real cluster, a website connects a repository and shows the running application with its database, without anyone using `kt`. *Needs: every ticket above except K-7, K-8, and K-10.*
 
 ## Stage 4: after the first version

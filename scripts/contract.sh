@@ -27,7 +27,7 @@ cp -R "$source/." "$copy"
 chmod -R u+w "$copy"
 mkdir "$copy/sdk/kontinertest" "$copy/internal/cargokontiner"
 cp internal/kontiner/kontiner.go "$copy/internal/cargokontiner/"
-sed 's|kontiner-cargo/internal/kontiner"|kontiner/internal/cargokontiner"|' internal/kontiner/kontinertest/contract.go >"$copy/sdk/kontinertest/contract.go"
+sed 's|github.com/kontiner/kontiner-cargo/internal/kontiner"|github.com/savana-id/kontiner/internal/cargokontiner"|' internal/kontiner/kontinertest/contract.go >"$copy/sdk/kontinertest/contract.go"
 cp scripts/contract_test.go.txt "$copy/sdk/cargo_contract_test.go"
 # The worker of these tests has no volumes. Give it some, in plain directories.
 sed -i -e 's|syncer := &agent.Syncer{|&Volumes: \&agent.LocalVolumes{Store: volume.NewStore(filepath.Join(wdir, "volumes"), volume.DirSubvolumer{}), Node: "w1"}, |' \

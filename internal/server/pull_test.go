@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/savana-id/kontiner-cargo/internal/application"
-	"github.com/savana-id/kontiner-cargo/internal/operation"
-	"github.com/savana-id/kontiner-cargo/internal/registry/harbortest"
-	"github.com/savana-id/kontiner-cargo/internal/store"
+	"github.com/kontiner/kontiner-cargo/internal/application"
+	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/registry/harbortest"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
 const privateImage = "registry.example.com/cargo-acme/shop/production/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
