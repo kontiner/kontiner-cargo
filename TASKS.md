@@ -142,6 +142,9 @@ This work is done in the Kontiner repository, with its own tickets there. It is 
 - [x] **K-23 Limit requests at the entrance.** Traefik can limit the requests and the connections of each client address, but an Ingress has no field for it. Kontiner Cargo limits only who has a valid key or token. *Needs: nothing.*
   - In Kontiner since v0.1.82. An Ingress can have `limits` with `requestsPerSecond`, `burst`, and `requestsAtOnce`, for each client address. Tried with a real Traefik, not on a cluster.
 
+- [~] **K-24 `kt setup cargo`.** Installs and updates Kontiner Cargo in one command: its certificate, the password of its database, its settings, the token for the image, and the Box of a release. Built; waits for a release of Kontiner, and for one of Kontiner Cargo with `box.yaml` in its image. Tested with the real master and a private registry, not with ghcr.io or on a cluster. *Needs: CARGO-23.4.*
+  - The token needs only `read:packages`. Reading `box.yaml` from a private release would need `repo`, which can also write to every repository, and the token is stored in the cluster.
+
 ## Stage 3: the first version
 
 - [x] **CARGO-20 Tenants in Kontiner.** Kontiner Cargo uses the Platform role instead of the operator certificate, and makes each tenant in Kontiner too. Every call goes through a client for one tenant, so none can reach another. The check for almost full volumes asks per tenant. Boxes that were made before this, in the tenant `default`, are not found any more. *Needs: CARGO-9, K-3, K-4, K-17, K-19.*
