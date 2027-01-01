@@ -42,12 +42,26 @@ type workload struct {
 
 func workloads(t *testing.T) map[string]workload {
 	t.Helper()
+	out := map[string]workload{}
+	for name, spec := range specs(t, "Workload") {
+		var w workload
+		if err := spec.Decode(&w); err != nil {
+			t.Fatal(err)
+		}
+		out[name] = w
+	}
+	return out
+}
+
+// specs are those of the documents of one kind, by name.
+func specs(t *testing.T, kind string) map[string]yaml.Node {
+	t.Helper()
 	f, err := os.Open("box.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	out := map[string]workload{}
+	out := map[string]yaml.Node{}
 	for d := yaml.NewDecoder(f); ; {
 		var doc struct {
 			Kind     string
@@ -59,12 +73,8 @@ func workloads(t *testing.T) map[string]workload {
 		} else if err != nil {
 			t.Fatal(err)
 		}
-		if doc.Kind == "Workload" {
-			var w workload
-			if err := doc.Spec.Decode(&w); err != nil {
-				t.Fatal(err)
-			}
-			out[doc.Metadata.Name] = w
+		if doc.Kind == kind {
+			out[doc.Metadata.Name] = doc.Spec
 		}
 	}
 }
@@ -90,6 +100,26 @@ func TestPostgresIsTheOneOfCustomers(t *testing.T) {
 	}
 	if !strings.Contains(string(source), `"`+w.Image+`"`) {
 		t.Errorf("customers get another image than %s", w.Image)
+	}
+}
+
+// Strangers are limited only by the entrance. A website has one address for
+// all its customers, so many tenants must fit in the limits of one address.
+func TestEntranceLimits(t *testing.T) {
+	var spec struct {
+		Limits struct {
+			RequestsPerSecond int `yaml:"requestsPerSecond"`
+			Burst             int
+			RequestsAtOnce    int `yaml:"requestsAtOnce"`
+		}
+	}
+	node := specs(t, "Ingress")["cargo"]
+	if err := node.Decode(&spec); err != nil {
+		t.Fatal(err)
+	}
+	// What internal/server allows one tenant: 20 a second, 200 in a burst, and 40 at once.
+	if l := spec.Limits; l.RequestsPerSecond < 5*20 || l.Burst < 5*200 || l.RequestsAtOnce < 5*40 {
+		t.Errorf("too low, or none: %+v", l)
 	}
 }
 

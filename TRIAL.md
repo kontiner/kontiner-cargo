@@ -23,7 +23,7 @@ All with Ubuntu 24.04 on amd64, in one private network. The sizes are estimates,
 On B:
 
 ```sh
-curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/savana-id/kontiner/releases/download/v0.1.80/install.sh | sudo sh -s -- master --version v0.1.80
+curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/savana-id/kontiner/releases/download/v0.1.82/install.sh | sudo sh -s -- master --version v0.1.82
 ```
 
 If B has several private addresses, add `--address` with the one that A and C reach. At the end it prints a command for a worker: run that on C. Then, on B:

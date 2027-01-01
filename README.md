@@ -116,7 +116,7 @@ A request that starts long work returns at once with an operation, to follow at 
 
 Each tenant may send 20 requests a second, with a burst of 200. 40 may run at once, with its log streams. Three changes run at once, and others wait up to 10 seconds. One request at a time reads older logs. Above that the answer is `429` with `Retry-After`. Requests of a platform key count for the tenant in their path. The builds of one GitHub account have the same limits. All of this is for each replica.
 
-Requests without a valid key are not limited here. The entrance must do that, and the one of Kontiner cannot yet.
+Requests without a valid key are not limited here, but at the entrance. `install/box.yaml` sets 200 requests a second for each client address, with a burst of 1000, and 500 at once with log streams. Your website has one address for all its customers: raise the numbers before it gets `429` from the entrance. Those have no JSON body. The entrance does not stop a flood from many addresses.
 
 Kontiner Cargo opens up to 20 connections to PostgreSQL. Change that with `pool_max_conns` in the address of the database.
 

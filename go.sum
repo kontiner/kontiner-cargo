@@ -70,8 +70,8 @@ github.com/prometheus/procfs v0.16.1 h1:hZ15bTNuirocR6u0JZ6BAHHmwS1p8B4P6MRqxtzM
 github.com/prometheus/procfs v0.16.1/go.mod h1:teAbpZRB1iIAJYREa1LsoWUXykVXA1KlTmWl8x/U+Is=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
-github.com/savana-id/kontiner v0.1.80 h1:KgE3gDd92QDIh+zQZHh2au2iDw8tJR+wJyifpdGQ7MU=
-github.com/savana-id/kontiner v0.1.80/go.mod h1:in4wXLWaB1ixdHqNTvFPhEDlWR7ZVUtZbfo6zROO8aA=
+github.com/savana-id/kontiner v0.1.82 h1:E/R1CsPa7dKl42O1i5P72xdb30XP/I6KiyLB3hn0Zo4=
+github.com/savana-id/kontiner v0.1.82/go.mod h1:in4wXLWaB1ixdHqNTvFPhEDlWR7ZVUtZbfo6zROO8aA=
 github.com/sirupsen/logrus v1.10.2 h1:G2SED73/qrAu6YwbdxOD6peLkCBI3z7L+ykJFTXJBBo=
 github.com/sirupsen/logrus v1.10.2/go.mod h1:SLEg8TqYulVKKfIGHldVp2K2aYz2DKSVBq4g/H5bR7Q=
 github.com/soheilhy/cmux v0.1.5 h1:jjzc5WVemNEDTLwv9tlmemhC73tI08BNOIGwBOo10Js=

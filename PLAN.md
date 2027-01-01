@@ -214,7 +214,7 @@ Later, not in the first version. The API gives the CPU, memory, and disk that ea
    - Lowering a quota stops nothing that runs.
    - A volume can only grow. Files outside volumes are limited per instance, 1 GiB by default.
    - Btrfs quotas slow snapshots down. Measure that first.
-5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. Review it before deployaja.id offers this to customers who do not know each other.
+5. **Nodes are shared by all tenants.** Accepted risk: containers on a node share its kernel, so a kernel flaw can cross the border between tenants. Kontiner's `SECURITY.md` advises against this for tenants who do not trust each other. The project owner confirmed on 2027-01-01 that deployaja.id starts this way, also for customers who do not know each other.
 
 ### Other changes
 
