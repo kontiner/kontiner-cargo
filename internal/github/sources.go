@@ -105,6 +105,20 @@ func validPath(s string) bool {
 //go:embed workflow.yml
 var workflowTemplate string
 
+// actionCommit is the commit of this program, which a release sets when it is
+// built (install/Containerfile). Builds use action.yml from there, so that the
+// two always fit, and nobody can change what runs in a customer's build later.
+var actionCommit string
+
+// Action returns the action that builds use, and whether it is pinned to a
+// commit. A program that does not know its commit uses what is on main.
+func Action() (uses string, pinned bool) {
+	if actionCommit == "" {
+		return "kontiner/kontiner-cargo@main", false
+	}
+	return "kontiner/kontiner-cargo@" + actionCommit, true
+}
+
 // marker is the first line of every workflow that is made here.
 var marker, _, _ = strings.Cut(workflowTemplate, "\n")
 
@@ -115,7 +129,8 @@ func (t Target) path() string {
 // Workflow returns the workflow that builds an application, and pushes it with
 // the permission that the program at cargo gives.
 func Workflow(t Target, cargo, branch, directory string) string {
-	return strings.NewReplacer("@@NAME@@", t.Project+"/"+t.Environment+"/"+t.Application, "@@BRANCH@@", branch,
+	action, _ := Action()
+	return strings.NewReplacer("@@ACTION@@", action, "@@NAME@@", t.Project+"/"+t.Environment+"/"+t.Application, "@@BRANCH@@", branch,
 		"@@DIRECTORY@@", directory, "@@CARGO@@", cargo).Replace(workflowTemplate)
 }
 

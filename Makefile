@@ -1,4 +1,4 @@
-.PHONY: check fmt vet test build contract vuln postman
+.PHONY: check fmt vet test build contract action vuln postman
 
 check: fmt vet test build
 
@@ -23,6 +23,11 @@ vuln:
 # upgrade of github.com/savana-id/kontiner.
 contract:
 	scripts/contract.sh
+
+# Builds two small applications with action.yml, as GitHub does for customers, and pushes them to
+# a registry in a container. Needs Docker with buildx, and the internet.
+action:
+	KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestActionBuilds$$' ./internal/github
 
 # Writes postman.json after a change of internal/server/openapi.yaml.
 postman:
