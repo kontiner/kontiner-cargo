@@ -3,13 +3,17 @@ package database
 import (
 	"bytes"
 	"context"
+	"io"
 	"io/fs"
 	"log/slog"
+	"net"
+	"net/url"
 	"path"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -54,6 +58,100 @@ func TestOpenTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 		pool.Close()
+	}
+}
+
+// At the first install, Kontiner Cargo starts before its PostgreSQL.
+func TestOpenWaitsForTheDatabase(t *testing.T) {
+	u, err := url.Parse(dbtest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := u.Host
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Host = l.Addr().String()
+	l.Close() // nothing answers at this address now
+
+	var out bytes.Buffer
+	opened := make(chan error, 1)
+	go func() {
+		pool, err := Open(t.Context(), u.String(), slog.New(slog.NewTextHandler(&out, nil)))
+		if err == nil {
+			pool.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(1500 * time.Millisecond):
+	}
+
+	if l, err = net.Listen("tcp", u.Host); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			in, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer in.Close()
+				to, err := net.Dial("tcp", server)
+				if err != nil {
+					return
+				}
+				defer to.Close()
+				go io.Copy(to, in)
+				io.Copy(in, to)
+			}()
+		}
+	}()
+	select {
+	case err := <-opened:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("did not connect after the database started")
+	}
+	if n := strings.Count(out.String(), "waiting for the database"); n != 1 {
+		t.Errorf("logged %d times that it waits, want once:\n%s", n, out.String())
+	}
+}
+
+func TestOpenDoesNotWaitInVain(t *testing.T) {
+	u, err := url.Parse(dbtest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	missing := *u
+	missing.Path = "/no_such_database"
+	if _, err := Open(t.Context(), missing.String(), discard); err == nil {
+		t.Error("opened a database that does not exist")
+	}
+
+	// Nothing answers, and the program is told to stop.
+	u.Host = "127.0.0.1:1"
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := Open(ctx, u.String(), discard); err == nil {
+		t.Error("connected to nothing")
+	}
+
+	// Nothing answers until the limit.
+	pool := connect(t, u.String())
+	if err := wait(t.Context(), pool, 0, discard); err == nil {
+		t.Error("waited for nothing and returned no error")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("took %s", d)
 	}
 }
 
@@ -160,11 +258,17 @@ func TestErrorDoesNotShowThePassword(t *testing.T) {
 		"postgres://u:hunter2@127.0.0.1:port/x",
 		"postgres://u:hunter2@127.0.0.1/x?sslmode=wrong",
 	} {
-		_, err := Open(context.Background(), url, discard)
+		var out bytes.Buffer
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond) // the first waits for the database
+		_, err := Open(ctx, url, slog.New(slog.NewTextHandler(&out, nil)))
+		cancel()
 		if err == nil {
 			t.Errorf("%s: no error", url)
 		} else if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("the error shows the password: %v", err)
+		}
+		if strings.Contains(out.String(), "hunter2") {
+			t.Errorf("the log shows the password: %s", out.String())
 		}
 	}
 }
