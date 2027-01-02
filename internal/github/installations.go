@@ -108,6 +108,9 @@ func endLogins(ctx context.Context, tx pgx.Tx, id int64) error {
 // again, and an old one after a new one. Events that are not needed are
 // ignored.
 func Receive(ctx context.Context, tx pgx.Tx, event string, body []byte) error {
+	if event == "pull_request" {
+		return receivePull(ctx, tx, body)
+	}
 	if event != "installation" {
 		return nil
 	}

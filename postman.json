@@ -1142,7 +1142,7 @@
                 "repository"
               ]
             },
-            "description": "Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off or the branch has a newer commit by then.\n\nThe registry is for these images only. What a customer pushes there under another name is deleted after 24 hours, unless an application uses it. Tell the customer.\n\nIf the application had another repository or branch, the workflow there is deleted. Send this again to write the newest workflow.\n\n\nRoles: platform, owner"
+            "description": "Commits a workflow to the branch, which starts the first build. Every push to the branch builds an image with the `Dockerfile` in the directory, or with Railpack if there is none, pushes it to the registry, and deploys it unless automatic deploys are off or the branch has a newer commit by then.\n\nThe registry is for these images only. What a customer pushes there under another name is deleted after 24 hours, unless an application uses it. Tell the customer.\n\nIf the rules of the branch do not let the App commit, a pull request with the workflow is opened instead. Its address is in `pullRequest`: send the customer there. The first build starts when it is merged.\n\nIf the application had another repository or branch, the workflow there is deleted, and its pull request is closed. Send this again to write the newest workflow.\n\n\nRoles: platform, owner"
           }
         },
         {
