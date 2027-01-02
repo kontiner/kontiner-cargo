@@ -25,6 +25,8 @@ type DatabaseSettings struct {
 	StorageGiB int `json:"storageGiB"`
 	MemoryMiB  int `json:"memoryMiB"`
 	CPUMillis  int `json:"cpuMillis"`
+	// Stopped runs no instance. The data stays.
+	Stopped bool `json:"stopped"`
 }
 
 // DatabaseDefaults are the settings of a database that sets none.
@@ -40,9 +42,11 @@ func (s DatabaseSettings) check() error {
 		between("cpuMillis", s.CPUMillis, 50, 8000))
 }
 
-// Database is a PostgreSQL that one application uses.
+// Database is an installed Template that one application uses.
 type Database struct {
 	Name string `json:"name"`
+	// Template is the ID of what it is.
+	Template string `json:"template"`
 	DatabaseSettings
 	Application string `json:"application"`
 	// Variable has the connection string, in the application.
@@ -61,14 +65,14 @@ type Database struct {
 	box, applicationBox string
 }
 
-const databases = `SELECT d.name, d.storage_gib, d.memory_mib, d.cpu_millis, a.name, d.variable, d.connected, d.deleting,
+const databases = `SELECT d.name, d.template, d.storage_gib, d.memory_mib, d.cpu_millis, d.stopped, a.name, d.variable, d.connected, d.deleting,
 		o.state, o.reason, d.operation, d.created_at, d.box, d.application
 	FROM databases d JOIN applications a ON a.box = d.application JOIN operations o ON o.id = d.operation
 	WHERE d.tenant = $1 AND d.project = $2 AND d.environment = $3`
 
 func scanDatabase(row pgx.CollectableRow) (Database, error) {
 	var d Database
-	err := row.Scan(&d.Name, &d.StorageGiB, &d.MemoryMiB, &d.CPUMillis, &d.Application, &d.Variable, &d.Connected, &d.Deleting,
+	err := row.Scan(&d.Name, &d.Template, &d.StorageGiB, &d.MemoryMiB, &d.CPUMillis, &d.Stopped, &d.Application, &d.Variable, &d.Connected, &d.Deleting,
 		&d.State, &d.Reason, &d.Operation, &d.CreatedAt, &d.box, &d.applicationBox)
 	return d, err
 }
@@ -108,12 +112,22 @@ func GetDatabase(ctx context.Context, db database.DB, e Environment, name string
 // CreateDatabase starts to make a database for an application of the same
 // environment. Once it is ready the application gets the connection string,
 // and is deployed again if it was deployed before.
-func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name, application, variable string, s DatabaseSettings) (Database, error) {
+func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name, template, application, variable string, s DatabaseSettings) (Database, error) {
 	if !e.valid() {
 		return Database{}, store.ErrNotFound
 	}
 	if err := errors.Join(input.Name(name), s.check()); err != nil {
 		return Database{}, err
+	}
+	t, ok := findTemplate(template)
+	if !ok {
+		return Database{}, input.Error("template must be the ID of one in /v1/templates")
+	}
+	if err := t.fits(s); err != nil {
+		return Database{}, err
+	}
+	if variable == "" {
+		variable = t.Variable
 	}
 	if !input.ValidName(application) {
 		return Database{}, input.Error("application must be the name of an application in this environment")
@@ -132,9 +146,7 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 
 	box := newBox(e.Tenant, name)
 	password := strings.ToLower(rand.Text())
-	// Some libraries want to use TLS if nothing is said, and PostgreSQL has no
-	// certificate here. Only the application can reach it.
-	url := fmt.Sprintf("postgresql://app:%s@%s.%s.kontiner.internal:%d/app?sslmode=disable", password, postgres, box, postgresPort)
+	url := t.connection(box, password)
 	list, err := variables(ctx, tx, a.box)
 	if err != nil {
 		return Database{}, err
@@ -150,14 +162,14 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 		return Database{}, fmt.Errorf("variable: %w", err)
 	}
 
-	op, err := startDatabase(ctx, tx, e, name, box, a.box, s)
+	op, err := startDatabase(ctx, tx, e, t, name, box, a.box, s)
 	if err != nil {
 		return Database{}, err
 	}
 	ref := newSecret()
-	if _, err := tx.Exec(ctx, `INSERT INTO databases (box, tenant, project, environment, name, application, variable, secret, secret_size,
-			storage_gib, memory_mib, cpu_millis, operation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		box, e.Tenant, e.Project, e.Name, name, a.box, variable, ref, len(url), s.StorageGiB, s.MemoryMiB, s.CPUMillis, op); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO databases (box, tenant, project, environment, name, template, application, variable, secret, secret_size,
+			storage_gib, memory_mib, cpu_millis, stopped, operation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		box, e.Tenant, e.Project, e.Name, name, t.ID, a.box, variable, ref, len(url), s.StorageGiB, s.MemoryMiB, s.CPUMillis, s.Stopped, op); err != nil {
 		return Database{}, store.Inserted(err)
 	}
 	if err := fits(ctx, tx, cluster, e.Tenant, box, s.need()); err != nil {
@@ -179,8 +191,8 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 
 // startDatabase starts the operation that brings the Box of a database to
 // these settings.
-func startDatabase(ctx context.Context, tx pgx.Tx, e Environment, name, box, application string, s DatabaseSettings) (id string, err error) {
-	m, err := databaseManifest(box, application, s)
+func startDatabase(ctx context.Context, tx pgx.Tx, e Environment, t Template, name, box, application string, s DatabaseSettings) (id string, err error) {
+	m, err := databaseManifest(t, box, application, s)
 	if err != nil {
 		return "", err
 	}
@@ -219,6 +231,13 @@ func UpdateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 	if err := s.check(); err != nil {
 		return d, err
 	}
+	t, ok := findTemplate(d.Template)
+	if !ok {
+		return d, fmt.Errorf("no template %q", d.Template)
+	}
+	if err := t.fits(s); err != nil {
+		return d, err
+	}
 	if s.StorageGiB < d.StorageGiB {
 		return d, input.Error(fmt.Sprintf("storageGiB can only grow, and it is %d", d.StorageGiB))
 	}
@@ -227,12 +246,12 @@ func UpdateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 			return d, err
 		}
 	}
-	op, err := startDatabase(ctx, tx, e, name, d.box, d.applicationBox, s)
+	op, err := startDatabase(ctx, tx, e, t, name, d.box, d.applicationBox, s)
 	if err != nil {
 		return d, err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE databases SET storage_gib = $2, memory_mib = $3, cpu_millis = $4, operation = $5 WHERE box = $1",
-		d.box, s.StorageGiB, s.MemoryMiB, s.CPUMillis, op); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE databases SET storage_gib = $2, memory_mib = $3, cpu_millis = $4, stopped = $5, operation = $6 WHERE box = $1",
+		d.box, s.StorageGiB, s.MemoryMiB, s.CPUMillis, s.Stopped, op); err != nil {
 		return d, err
 	}
 	return GetDatabase(ctx, tx, e, name)

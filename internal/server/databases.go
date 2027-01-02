@@ -16,11 +16,16 @@ func (s *Server) databaseRoutes() {
 		all = "/v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases"
 		one = all + "/{database}"
 	)
+	s.handle("GET /v1/templates", auth.ReadStatus, s.listTemplates)
 	s.handle("GET "+all, auth.ReadStatus, s.listDatabases)
 	s.change("POST "+all, auth.ManageProjects, "database.create", s.createDatabase)
 	s.handle("GET "+one, auth.ReadStatus, s.getDatabase)
 	s.change("PATCH "+one, auth.SetLimits, "database.update", s.updateDatabase)
 	s.change("DELETE "+one, auth.ManageProjects, "database.delete", s.deleteDatabase)
+}
+
+func (s *Server) listTemplates(w http.ResponseWriter, _ *http.Request, _ auth.Key) error {
+	return answerList(w, "templates", application.Templates(), nil)
 }
 
 func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
@@ -39,17 +44,18 @@ func (s *Server) createDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result,
 	}
 	in := struct {
 		Name        string `json:"name"`
+		Template    string `json:"template"`
 		Application string `json:"application"`
 		Variable    string `json:"variable"`
 		application.DatabaseSettings
-	}{Variable: application.DefaultVariable, DatabaseSettings: application.DatabaseDefaults}
+	}{Template: application.DefaultTemplate, DatabaseSettings: application.DatabaseDefaults}
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
 	// The application is locked meanwhile.
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	d, err := application.CreateDatabase(ctx, tx, s.cluster, environmentOf(r), in.Name, in.Application, in.Variable, in.DatabaseSettings)
+	d, err := application.CreateDatabase(ctx, tx, s.cluster, environmentOf(r), in.Name, in.Template, in.Application, in.Variable, in.DatabaseSettings)
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, d.Name)}, err
 }
 

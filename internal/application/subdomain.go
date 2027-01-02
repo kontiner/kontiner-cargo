@@ -40,7 +40,7 @@ func SetDomain(ctx context.Context, db *pgxpool.Pool, domain string) error {
 const (
 	maxLabel = 63 // of a part of a hostname
 
-	// production is the environment whose applications have the short names.
+	// production is the environment that the names do not say.
 	production = "production"
 )
 
@@ -49,18 +49,13 @@ const (
 // since a name that begins with xn-- stands for other letters, and could look
 // like the name of somebody else.
 //
-// With a suffix, the project and application are cut to what fits. Without
-// one, the result can be longer than maxLabel.
+// The project and application are cut to what fits.
 func subdomain(e Environment, name, suffix string) string {
-	s, end := hyphens(e.Project+"-"+name), ""
+	s, end := hyphens(e.Project+"-"+name), "-"+suffix
 	if e.Name != production {
-		end = "-" + hyphens(e.Name)
+		end = "-" + hyphens(e.Name) + end
 	}
-	if suffix != "" {
-		end += "-" + suffix
-		s = strings.TrimRight(s[:min(len(s), maxLabel-len(end))], "-")
-	}
-	return s + end
+	return strings.TrimRight(s[:min(len(s), maxLabel-len(end))], "-") + end
 }
 
 func hyphens(s string) string {
@@ -71,20 +66,14 @@ func hyphens(s string) string {
 }
 
 // giveSubdomain gives an application, when it first becomes public, its name below the domain, also if no
-// domain is set yet. If it is taken, was once by another tenant, or is too
-// long, it gets a random part. db must be a transaction.
+// domain is set yet. Its random part makes it hard to guess, and another one is
+// tried if the name is taken. db must be a transaction.
 func giveSubdomain(ctx context.Context, db database.DB, e Environment, a Application) (Application, error) {
-	random := func() string { return strings.ToLower(rand.Text()[:6]) }
-	suffix := ""
-	if len(subdomain(e, a.Name, "")) > maxLabel {
-		suffix = random()
-	}
 	for {
-		err := takeSubdomain(ctx, db, e.Tenant, &a, subdomain(e, a.Name, suffix))
+		err := takeSubdomain(ctx, db, e.Tenant, &a, subdomain(e, a.Name, strings.ToLower(rand.Text()[:5])))
 		if !errors.Is(err, store.ErrExists) {
 			return a, err
 		}
-		suffix = random()
 	}
 }
 

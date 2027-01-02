@@ -22,7 +22,7 @@ func TestPostgresInAContainer(t *testing.T) {
 		t.Skip("KONTINER_CARGO_TEST_DOCKER is not set")
 	}
 	ctx := context.Background()
-	manifest, err := databaseManifest("cargo-x", "cargo-web", DatabaseDefaults)
+	manifest, err := databaseManifest(templates[0], "cargo-x", "cargo-web", DatabaseDefaults)
 	if err != nil {
 		t.Fatal(err)
 	}

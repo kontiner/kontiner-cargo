@@ -79,7 +79,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:
 
 A new application is private: nothing can call it but the [callers](#calls-between-applications) that you name. An owner makes it public with `"public":true`, when it is made or with `PATCH`, and private again with `false`. **That is used from the next deployment on.** To use it at once, deploy without an image. Until then, an old address still works. Applications from before this setting keep the address that they had.
 
-With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the public application `web` of the project `shop` is at `https://shop-web.apps.example.com`, which the API gives as `url`. In any environment but `production`, the name says which: `shop-web-staging`. If it is taken or too long, it gets a random part. An application keeps its name, so one from before this version can lack its environment. Everyone can open it, so one that is not for everyone needs a login of its own.
+With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the public application `web` of the project `shop` is at an address such as `https://shop-web-k3x7p.apps.example.com`, which the API gives as `url`. It ends with five random letters and digits. In any environment but `production`, the name says which: `shop-web-staging-k3x7p`. An application keeps its name, so an older one can lack its environment or the random part. Everyone can open it, so one that is not for everyone needs a login of its own.
 
 **Use a domain only for this**, and not one of your website or its parent. All customers share it, and an application can set cookies for the whole domain. Ask for it to be added to the [Public Suffix List](https://publicsuffix.org) before customers who do not know each other use it: then browsers keep them apart.
 
@@ -96,6 +96,10 @@ The deployment of a public application succeeds only when the entrance has its a
 An owner can pick another name with `PUT …/applications/web/subdomain` and `{"subdomain":"my-shop"}`. It is used from the next deployment on, and then the old address stops. Names such as `www` and `admin` are reserved, and a tenant can hold at most 100 names when it picks a new one.
 
 A subdomain stays with its application while that is private, and with its tenant when the application is deleted, so that no other customer gets its visitors.
+
+### Stop an application
+
+`PATCH …/applications/web` with `{"stopped":true}`, and then a deployment without an image, stops all its instances. Its address, variables, and deployments stay. A push still builds and deploys, but starts nothing. `false` and another deployment start it again. An operator can use this for a customer who does not pay.
 
 ### Domains of customers
 

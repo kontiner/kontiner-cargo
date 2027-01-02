@@ -1279,6 +1279,28 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/templates:
+    get:
+      operationId: listTemplates
+      tags: [Databases]
+      summary: List what can be installed for an application
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Template"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -1307,13 +1329,13 @@ paths:
     post:
       operationId: createDatabase
       tags: [Databases]
-      summary: Make a PostgreSQL database for an application
+      summary: Install a database or another component for an application
       description: |
-        Makes a new and empty PostgreSQL 17, which only this application can reach. Once it is ready, the application gets a
+        Makes a new and empty one of the `template`, by default PostgreSQL, which only this application can reach. Once it is ready, the application gets a
         variable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through
         the API.
 
-        The user of the application owns the database `app`, and is not a superuser. It can create the extensions that
+        In PostgreSQL, the user of the application owns the database `app`, and is not a superuser. It can create the extensions that
         PostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.
       x-roles: [platform, owner]
       parameters:
@@ -2221,6 +2243,10 @@ components:
           type: boolean
           default: false
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        stopped:
+          type: boolean
+          default: false
+          description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
         callers:
           type: array
           maxItems: 50
@@ -2265,6 +2291,9 @@ components:
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        stopped:
+          type: boolean
+          description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
         callers:
           type: array
           maxItems: 50
@@ -2274,7 +2303,7 @@ components:
           description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
     Application:
       type: object
-      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, callers, automaticDeploys, createdAt]
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, stopped, callers, automaticDeploys, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -2282,10 +2311,11 @@ components:
           type: string
           format: uri
           description: |
-            Where the application is on the internet, such as `https://shop-web.apps.example.com`. It works from the next deployment
-            on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
-            with a random part if that is taken or too long. It changes only with `PUT …/subdomain`, and stays with the tenant when the
-            application is deleted. Missing if the application is not `public`, or the operator set no domain.
+            Where the application is on the internet, such as `https://shop-web-k3x7p.apps.example.com`. It works from the next
+            deployment on. The name is `PROJECT-APPLICATION-RANDOM` in the environment `production`, and
+            `PROJECT-APPLICATION-ENVIRONMENT-RANDOM` in others, with five random letters and digits. It changes only with
+            `PUT …/subdomain`, and stays with the tenant when the application is deleted. Missing if the application is not `public`,
+            or the operator set no domain.
         customDomain:
           type: string
           description: A hostname of the customer that it also answers at, from the next deployment on, while it is `public`. Missing without one.
@@ -2327,6 +2357,9 @@ components:
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
+        stopped:
+          type: boolean
+          description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
         callers:
           type: array
           maxItems: 50
@@ -2564,6 +2597,27 @@ components:
           type: integer
           format: int64
           description: About what it wrote to files, towards its `storageMiB`, as of half a minute ago. Missing when it is not known.
+    Template:
+      type: object
+      required: [id, name, description, version, variable, minMemoryMiB]
+      properties:
+        id:
+          type: string
+          example: redis
+        name:
+          type: string
+          example: Redis
+        description:
+          type: string
+        version:
+          type: string
+          description: The version that is installed now
+        variable:
+          type: string
+          description: Gets the connection string in the application, unless another one is asked for
+        minMemoryMiB:
+          type: integer
+          description: The least memory that it runs with
     NewDatabase:
       type: object
       required: [name, application]
@@ -2571,14 +2625,17 @@ components:
       properties:
         name:
           $ref: "#/components/schemas/Name"
+        template:
+          type: string
+          default: postgres
+          description: What to install, as the `id` of one in `GET /v1/templates`. It cannot be changed.
         application:
           type: string
           description: The name of an application in the same environment
         variable:
           type: string
           pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
-          default: DATABASE_URL
-          description: Gets the connection string. The application must not have it yet.
+          description: Gets the connection string. The application must not have it yet. Without one, it is the `variable` of the template, such as `DATABASE_URL`.
         storageGiB:
           type: integer
           minimum: 1
@@ -2597,6 +2654,10 @@ components:
           maximum: 8000
           default: 500
           description: The most CPU, in thousandths of a core
+        stopped:
+          type: boolean
+          default: false
+          description: Whether it runs no instance. Its data stays, and the application cannot connect.
     DatabaseSettings:
       type: object
       additionalProperties: false
@@ -2616,12 +2677,18 @@ components:
           minimum: 50
           maximum: 8000
           description: The most CPU, in thousandths of a core
+        stopped:
+          type: boolean
+          description: Whether it runs no instance. Its data stays, and the application cannot connect.
     Database:
       type: object
-      required: [name, storageGiB, memoryMiB, cpuMillis, application, variable, connected, state, operation, createdAt]
+      required: [name, template, storageGiB, memoryMiB, cpuMillis, stopped, application, variable, connected, state, operation, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
+        template:
+          type: string
+          description: What it is, as the `id` of a template
         storageGiB:
           type: integer
           minimum: 1
@@ -2637,6 +2704,9 @@ components:
           minimum: 50
           maximum: 8000
           description: The most CPU, in thousandths of a core
+        stopped:
+          type: boolean
+          description: Whether it runs no instance. Its data stays, and the application cannot connect.
         application:
           type: string
         variable:
