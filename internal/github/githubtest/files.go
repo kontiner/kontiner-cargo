@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-// Protect refuses every change of files, as the rules of a branch can.
+// Protect refuses every change of files on main and release/1.0, as the rules
+// of a branch can.
 func (f *Fake) Protect(on bool) { f.mu.Lock(); defer f.mu.Unlock(); f.protected = on }
 
 // ReadOnly makes installations not have the permission to write.
@@ -72,14 +73,14 @@ func (f *Fake) contents(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(old))
 	sha := hex.EncodeToString(sum[:])
 	switch {
-	case in.Branch != "main" && in.Branch != "release/1.0", r.Method != http.MethodPut && !exists:
+	case !f.hasBranch(name, in.Branch), r.Method != http.MethodPut && !exists:
 		reply(w, 404, map[string]string{"message": "Not Found"})
 		return
 	case r.Method == http.MethodGet:
 		text := base64.StdEncoding.EncodeToString([]byte(old))
 		reply(w, 200, map[string]string{"sha": sha, "content": text[:min(60, len(text))] + "\n" + text[min(60, len(text)):]})
 		return
-	case f.protected, exists && in.Sha != sha:
+	case f.protected && !f.branches[name+"@"+in.Branch], exists && in.Sha != sha:
 		reply(w, 409, map[string]string{"message": "Conflict"})
 		return
 	}
