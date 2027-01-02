@@ -18,6 +18,7 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/application"
 	"github.com/kontiner/kontiner-cargo/internal/github"
 	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 	"github.com/kontiner/kontiner-cargo/internal/webhook"
 )
 
@@ -34,6 +35,9 @@ type Config struct {
 	// AppsDomain is the domain that every public application gets a subdomain of, or
 	// empty.
 	AppsDomain string
+	// EncryptionKey encrypts the passwords of databases that are kept to be shown
+	// again, or is empty. It must not be logged.
+	EncryptionKey string
 	// LokiURL is the address of the Loki of the cluster, if it has one.
 	LokiURL string
 	// WebhookURL is the address of the website that is told about events, and
@@ -135,6 +139,10 @@ func load(getenv func(string) string) (Config, error) {
 		if err := application.CheckDomain(c.AppsDomain); err != nil {
 			bad("KONTINER_CARGO_APPS_DOMAIN", err)
 		}
+	}
+	c.EncryptionKey = getenv("KONTINER_CARGO_ENCRYPTION_KEY")
+	if _, err := seal.New(c.EncryptionKey); err != nil {
+		bad("KONTINER_CARGO_ENCRYPTION_KEY", err) // without the value
 	}
 	if c.LokiURL = getenv("KONTINER_CARGO_LOKI_URL"); c.LokiURL != "" {
 		u, err := url.Parse(c.LokiURL)

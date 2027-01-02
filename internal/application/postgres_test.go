@@ -77,6 +77,8 @@ func TestPostgresInAContainer(t *testing.T) {
 	volume := docker("volume", "create")
 	args := []string{"run", "-d", "--user", w.User, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "512m",
 		"--pids-limit", "512", "--stop-signal", "SIGTERM", "--stop-timeout", "30", "-p", "127.0.0.1::5432", "-p", "127.0.0.1::8081",
+		// As in Kontiner, no name can be looked up, not even localhost.
+		"--dns", "127.0.0.1", "-v", write("hosts", "") + ":/etc/hosts:ro",
 		"-v", volume + ":" + w.Volumes[0].MountPath, "-v", write("password", "abc123") + ":" + w.Secrets[0].MountPath + "/password:ro"}
 	for _, f := range w.Files {
 		args = append(args, "-v", write(f.Path, f.Content)+":"+f.Path+":ro")

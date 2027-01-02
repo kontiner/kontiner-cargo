@@ -8,7 +8,10 @@ if [ ! -e "$data" ]; then
 	# In another directory, so that a start that is interrupted leaves nothing
 	# that looks finished.
 	rm -rf "$volume/new"
-	mariadb-install-db --no-defaults --datadir="$volume/new" --skip-test-db --auth-root-authentication-method=socket >/dev/null
+	# With --force it also runs where no name can be looked up, not even
+	# localhost, as in a container of Kontiner.
+	mariadb-install-db --no-defaults --force --datadir="$volume/new" --skip-test-db --auth-root-authentication-method=socket >/tmp/init.log 2>&1 ||
+		{ cat /tmp/init.log; exit 1; }
 	# The application owns its database, and has no other rights. The password
 	# has only letters and digits.
 	mariadbd --no-defaults --datadir="$volume/new" --bootstrap <<-END

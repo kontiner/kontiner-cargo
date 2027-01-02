@@ -1332,8 +1332,8 @@ paths:
       summary: Install a database or another component for an application
       description: |
         Makes a new and empty one of the `template`, by default PostgreSQL, which only this application can reach. Once it is ready, the application gets a
-        variable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through
-        the API.
+        variable with the connection string, and is deployed again if it was deployed before. The owner can read it again
+        with `/credentials`.
 
         In PostgreSQL, the user of the application owns the database `app`, and is not a superuser. It can create the extensions that
         PostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.
@@ -1354,6 +1354,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Database"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases/{database}/credentials:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/database"
+    get:
+      operationId: getDatabaseCredentials
+      tags: [Databases]
+      summary: Show the password of a database
+      description: |
+        The variables that the application gets, with their values. Only that application can connect with them. Each request is
+        in the activity log, with the user in `Kontiner-Cargo-User`.
+      x-roles: [platform, owner]
+      responses:
+        "200":
+          description: The variables
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [variables]
+                properties:
+                  variables:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Credential"
         default:
           $ref: "#/components/responses/Error"
 
@@ -2597,6 +2627,19 @@ components:
           type: integer
           format: int64
           description: About what it wrote to files, towards its `storageMiB`, as of half a minute ago. Missing when it is not known.
+    Credential:
+      type: object
+      required: [name, secret]
+      properties:
+        name:
+          type: string
+          example: REDIS_HOST
+        value:
+          type: string
+          description: Missing if it holds the password and that was not kept, because there was no encryption key when the database was made
+        secret:
+          type: boolean
+          description: Whether the value holds the password
     Template:
       type: object
       required: [id, name, description, version, variable, minMemoryMiB]
@@ -2635,7 +2678,7 @@ components:
         variable:
           type: string
           pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
-          description: Gets the connection string. The application must not have it yet. Without one, it is the `variable` of the template, such as `DATABASE_URL`.
+          description: Gets the connection string. The application must not have it yet. Without one, it is the `variable` of the template, such as `DATABASE_URL`, or if that is taken, the name of the database with `_URL`. The application also gets the parts, such as `POSTGRES_HOST`.
         storageGiB:
           type: integer
           minimum: 1
@@ -2682,7 +2725,7 @@ components:
           description: Whether it runs no instance. Its data stays, and the application cannot connect.
     Database:
       type: object
-      required: [name, template, storageGiB, memoryMiB, cpuMillis, stopped, application, variable, connected, state, operation, createdAt]
+      required: [name, template, storageGiB, memoryMiB, cpuMillis, stopped, application, variable, variables, connected, state, operation, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -2711,6 +2754,11 @@ components:
           type: string
         variable:
           type: string
+        variables:
+          type: array
+          items:
+            type: string
+          description: All variables that the application gets, such as `REDIS_HOST`. The first is `variable`. It is the only one if the application had another one of them already.
         connected:
           type: boolean
           description: Whether deployments of the application get the variable

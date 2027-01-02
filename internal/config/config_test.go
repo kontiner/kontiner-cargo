@@ -48,6 +48,7 @@ func TestSettings(t *testing.T) {
 
 func TestEveryWrongSettingIsNamed(t *testing.T) {
 	bad := map[string]string{
+		"KONTINER_CARGO_ENCRYPTION_KEY": "short",
 		"KONTINER_CARGO_LISTEN":         "8080",
 		"KONTINER_CARGO_DATABASE_URL":   "",
 		"KONTINER_CARGO_LOG_LEVEL":      "loud",

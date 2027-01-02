@@ -19,12 +19,14 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/link"
 	"github.com/kontiner/kontiner-cargo/internal/logs"
 	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 )
 
 const requestIDHeader = "X-Request-Id"
 
 // Server is the HTTP API.
 type Server struct {
+	seal     *seal.Key // nil if there is none
 	log      *slog.Logger
 	mux      *http.ServeMux
 	db       *pgxpool.Pool
@@ -86,6 +88,10 @@ func New(log *slog.Logger, db *pgxpool.Pool, cluster *link.Cluster, history *log
 	s.operationRoutes()
 	return s
 }
+
+// UseKey keeps the passwords of new databases, encrypted with this key, so that
+// they can be shown again. Call it before Serve.
+func (s *Server) UseKey(k *seal.Key) { s.seal = k }
 
 // Serve answers requests on l until ctx ends. Requests that run then get
 // stopTimeout to finish.

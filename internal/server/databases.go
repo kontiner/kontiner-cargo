@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kontiner/kontiner-cargo/internal/activity"
 	"github.com/kontiner/kontiner-cargo/internal/application"
 	"github.com/kontiner/kontiner-cargo/internal/auth"
 )
@@ -20,6 +21,7 @@ func (s *Server) databaseRoutes() {
 	s.handle("GET "+all, auth.ReadStatus, s.listDatabases)
 	s.change("POST "+all, auth.ManageProjects, "database.create", s.createDatabase)
 	s.handle("GET "+one, auth.ReadStatus, s.getDatabase)
+	s.handle("GET "+one+"/credentials", auth.ManageProjects, s.getCredentials)
 	s.change("PATCH "+one, auth.SetLimits, "database.update", s.updateDatabase)
 	s.change("DELETE "+one, auth.ManageProjects, "database.delete", s.deleteDatabase)
 }
@@ -36,6 +38,28 @@ func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request, _ auth.Ke
 func (s *Server) getDatabase(w http.ResponseWriter, r *http.Request, _ auth.Key) error {
 	d, err := application.GetDatabase(r.Context(), s.db, environmentOf(r), r.PathValue("database"))
 	return answer(w, d, err)
+}
+
+// getCredentials shows a password, so the activity log has who asked for it.
+func (s *Server) getCredentials(w http.ResponseWriter, r *http.Request, key auth.Key) error {
+	user, err := userOf(r)
+	if err != nil {
+		return err
+	}
+	name := r.PathValue("database")
+	list, err := application.Credentials(r.Context(), s.db, s.seal, environmentOf(r), name)
+	if err != nil {
+		return err
+	}
+	if err := activity.Record(r.Context(), s.db, activity.Entry{
+		Tenant: r.PathValue("tenant"), Action: "database.credentials", Target: targetOf(r, name), User: user,
+		Key:       &activity.Key{ID: key.ID, Role: key.Role, Name: key.Name},
+		RequestID: w.Header().Get(requestIDHeader),
+	}); err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return answerList(w, "variables", list, nil)
 }
 
 func (s *Server) createDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
@@ -55,7 +79,7 @@ func (s *Server) createDatabase(r *http.Request, _ auth.Key, tx pgx.Tx) (result,
 	// The application is locked meanwhile.
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	d, err := application.CreateDatabase(ctx, tx, s.cluster, environmentOf(r), in.Name, in.Template, in.Application, in.Variable, in.DatabaseSettings)
+	d, err := application.CreateDatabase(ctx, tx, s.cluster, s.seal, environmentOf(r), in.Name, in.Template, in.Application, in.Variable, in.DatabaseSettings)
 	return result{status: http.StatusAccepted, body: d, target: targetOf(r, d.Name)}, err
 }
 

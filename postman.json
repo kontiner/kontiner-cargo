@@ -1743,7 +1743,33 @@
                 "databases"
               ]
             },
-            "description": "Makes a new and empty one of the `template`, by default PostgreSQL, which only this application can reach. Once it is ready, the application gets a\nvariable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through\nthe API.\n\nIn PostgreSQL, the user of the application owns the database `app`, and is not a superuser. It can create the extensions that\nPostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.\n\n\nRoles: platform, owner"
+            "description": "Makes a new and empty one of the `template`, by default PostgreSQL, which only this application can reach. Once it is ready, the application gets a\nvariable with the connection string, and is deployed again if it was deployed before. The owner can read it again\nwith `/credentials`.\n\nIn PostgreSQL, the user of the application owns the database `app`, and is not a superuser. It can create the extensions that\nPostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.\n\n\nRoles: platform, owner"
+          }
+        },
+        {
+          "name": "Show the password of a database",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/tenants/{{tenant}}/projects/{{project}}/environments/{{environment}}/databases/{{database}}/credentials",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "tenants",
+                "{{tenant}}",
+                "projects",
+                "{{project}}",
+                "environments",
+                "{{environment}}",
+                "databases",
+                "{{database}}",
+                "credentials"
+              ]
+            },
+            "description": "The variables that the application gets, with their values. Only that application can connect with them. Each request is\nin the activity log, with the user in `Kontiner-Cargo-User`.\n\n\nRoles: platform, owner"
           }
         },
         {
