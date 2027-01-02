@@ -18,6 +18,9 @@ func (s *Server) databaseRoutes() {
 		one = all + "/{database}"
 	)
 	s.handle("GET /v1/templates", auth.ReadStatus, s.listTemplates)
+	s.handle("GET /v1/application-templates", auth.ReadStatus, func(w http.ResponseWriter, _ *http.Request, _ auth.Key) error {
+		return answerList(w, "templates", application.ApplicationTemplates(), nil)
+	})
 	s.handle("GET "+all, auth.ReadStatus, s.listDatabases)
 	s.change("POST "+all, auth.ManageProjects, "database.create", s.createDatabase)
 	s.handle("GET "+one, auth.ReadStatus, s.getDatabase)

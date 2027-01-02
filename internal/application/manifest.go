@@ -53,6 +53,7 @@ type probe struct {
 
 type workload struct {
 	Image         string      `yaml:"image"`
+	User          string      `yaml:"user,omitempty"`
 	Replicas      int         `yaml:"replicas"`
 	Resources     resources   `yaml:"resources"`
 	Env           []variable  `yaml:"env"`
@@ -60,6 +61,7 @@ type workload struct {
 	Readiness     probe       `yaml:"readiness"`
 	// Kontiner asks for these before each pull.
 	ImagePullSecrets []secretRef `yaml:"imagePullSecrets,omitempty"`
+	Volumes          []mount     `yaml:"volumes,omitempty"`
 }
 
 type service struct {
@@ -119,18 +121,33 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 		w.ImagePullSecrets = []secretRef{{PullSecret}}
 	}
 	w.Resources = limits(a.CPUMillis, a.MemoryMiB, a.StorageMiB)
-	members := []member{{"Workload", web}, {"Service", web}}
+	members := []sizedMember{{member{"Workload", web}, ""}, {member{"Service", web}, ""}}
+	if a.Template != "" {
+		t, ok := findApplicationTemplate(a.Template)
+		if !ok {
+			return "", fmt.Errorf("no application template %q", a.Template)
+		}
+		w.User = t.user
+		w.Volumes = []mount{{Name: a.box, MountPath: t.data}}
+		for _, v := range t.env {
+			// One of the customer goes first.
+			if !slices.ContainsFunc(vars, func(x Variable) bool { return x.Name == v.Name }) {
+				w.Env = append(w.Env, v)
+			}
+		}
+		members = append(members, sizedMember{member{"Volume", a.box}, fmt.Sprintf("%dGi", a.VolumeGiB)})
+	}
 	var public []document
 	if host := a.host(); host != "" {
-		members = append(members, member{"Ingress", web})
+		members = append(members, sizedMember{member{"Ingress", web}, ""})
 		public = []document{{version, "Ingress", metadata{web}, ingress{Host: host, Path: "/", Service: web, TLSRef: wildcard}}}
 	}
 	if a.Public && a.CustomDomain != "" {
-		members = append(members, member{"Ingress", ownCertificate})
+		members = append(members, sizedMember{member{"Ingress", ownCertificate}, ""})
 		public = append(public, document{version, "Ingress", metadata{ownCertificate}, ingress{Host: a.CustomDomain, Path: "/", Service: web, TLSRef: ownCertificate}})
 	}
 	return encode(append([]document{
-		{version, "Box", metadata{a.box}, map[string][]member{"members": members}},
+		{version, "Box", metadata{a.box}, map[string][]sizedMember{"members": members}},
 		{version, "Workload", metadata{web}, w},
 		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port, ShareWith: a.callers}},
 	}, public...)...)

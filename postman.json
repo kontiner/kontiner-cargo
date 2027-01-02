@@ -1649,6 +1649,24 @@
             },
             "description": "Roles: platform, owner, developer, viewer"
           }
+        },
+        {
+          "name": "List what can be installed as an application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/application-templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "application-templates"
+              ]
+            },
+            "description": "Programs that run as an application of their own, with a volume for their data. Give the `id` as the `template` of a new\napplication, and deploy that with an empty body.\n\n\nRoles: platform, owner, developer, viewer"
+          }
         }
       ]
     },

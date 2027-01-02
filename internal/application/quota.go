@@ -117,14 +117,15 @@ func limitBox(ctx context.Context, tenant kontiner.Tenant, box string, next need
 	return err
 }
 
-// Volume is where a database keeps its data.
+// Volume is where a database, or an application from a template, keeps its data.
 type Volume struct {
 	Name string `json:"name"`
 	// Without these, the volume was not made by Kontiner Cargo.
 	Project     string `json:"project,omitempty"`
 	Environment string `json:"environment,omitempty"`
 	Database    string `json:"database,omitempty"`
-	// Deleted is true if the database is gone. The volume still counts.
+	Application string `json:"application,omitempty"`
+	// Deleted is true if the database or application is gone. The volume still counts.
 	Deleted bool  `json:"deleted"`
 	SizeMiB int64 `json:"sizeMiB"`
 	// UsedMiB is nil if it is not known.
@@ -141,14 +142,16 @@ func Volumes(ctx context.Context, db database.DB, cluster *link.Cluster, name st
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `SELECT box, project, environment, name, false FROM databases WHERE tenant = $1
-		UNION ALL SELECT volume, project, environment, database, true FROM left_volumes WHERE tenant = $1`, name)
+	rows, err := db.Query(ctx, `SELECT box, project, environment, name, '', false FROM databases WHERE tenant = $1
+		UNION ALL SELECT box, project, environment, '', name, false FROM applications WHERE tenant = $1 AND volume_gib > 0
+		UNION ALL SELECT volume, project, environment, CASE WHEN application THEN '' ELSE database END, CASE WHEN application THEN database ELSE '' END, true
+			FROM left_volumes WHERE tenant = $1`, name)
 	if err != nil {
 		return nil, err
 	}
 	known := map[string]Volume{}
 	var v Volume
-	if _, err := pgx.ForEachRow(rows, []any{&v.Name, &v.Project, &v.Environment, &v.Database, &v.Deleted}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&v.Name, &v.Project, &v.Environment, &v.Database, &v.Application, &v.Deleted}, func() error {
 		known[v.Name] = v
 		return nil
 	}); err != nil {

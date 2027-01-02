@@ -65,7 +65,7 @@ func (f fixture) publish(on bool) (a Application) {
 func (f fixture) create(e Environment, name string) (a Application) {
 	f.Helper()
 	f.do(func(tx pgx.Tx) (err error) {
-		a, err = Create(context.Background(), tx, nil, e, name, public)
+		a, err = Create(context.Background(), tx, nil, e, name, public, Install{})
 		return err
 	})
 	return a

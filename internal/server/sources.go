@@ -108,7 +108,7 @@ func (s *Server) connectSource(r *http.Request, _ auth.Key, tx pgx.Tx) (result, 
 		return result{}, err
 	}
 	name := r.PathValue("application")
-	box, err := application.Lock(r.Context(), tx, environmentOf(r), name)
+	box, err := application.LockForBuilds(r.Context(), tx, environmentOf(r), name)
 	if err != nil {
 		return result{}, err
 	}
