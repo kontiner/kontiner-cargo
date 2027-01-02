@@ -83,14 +83,14 @@ func (s *Server) listApplications(w http.ResponseWriter, r *http.Request, _ auth
 
 func (s *Server) createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	in := struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Template string `json:"template"`
 		application.Settings
-		application.Install
 	}{Settings: application.Defaults}
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
-	a, err := application.Create(r.Context(), tx, s.cluster, environmentOf(r), in.Name, in.Settings, in.Install)
+	a, err := application.Create(r.Context(), tx, s.cluster, environmentOf(r), in.Name, in.Settings, in.Template)
 	return result{status: http.StatusCreated, body: a, target: targetOf(r, a.Name)}, err
 }
 

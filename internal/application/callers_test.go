@@ -18,7 +18,7 @@ func TestCallers(t *testing.T) {
 	add := func(e Environment, name string) (a Application) {
 		t.Helper()
 		f.do(func(tx pgx.Tx) (err error) {
-			a, err = Create(ctx, tx, nil, e, name, Defaults, Install{})
+			a, err = Create(ctx, tx, nil, e, name, Defaults, "")
 			return err
 		})
 		return a

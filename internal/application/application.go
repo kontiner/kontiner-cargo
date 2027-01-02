@@ -61,6 +61,9 @@ type Settings struct {
 	CPUMillis  int `json:"cpuMillis"`
 	MemoryMiB  int `json:"memoryMiB"`
 	StorageMiB int `json:"storageMiB"`
+	// VolumeGiB is the size of the volume of an application from a template. It
+	// can only grow. Images of the customer have none.
+	VolumeGiB int `json:"volumeGiB,omitempty"`
 	// Public gives the application a hostname that everyone can open.
 	Public bool `json:"public"`
 	// Stopped runs no replicas, also after a push. The rest stays, so that it
@@ -116,10 +119,9 @@ type Application struct {
 	Settings
 	// AutomaticDeploys is false after a rollback, until it is turned on.
 	AutomaticDeploys bool `json:"automaticDeploys"`
-	// Template is the ID of what it was installed from, and VolumeGiB the size of
-	// its volume. Both are missing for images of the customer.
-	Template  string `json:"template,omitempty"`
-	VolumeGiB int    `json:"volumeGiB,omitempty"`
+	// Template is the ID of what it was installed from. It is missing for images
+	// of the customer.
+	Template string `json:"template,omitempty"`
 	// Deleting is true until its Box is gone.
 	Deleting  bool      `json:"deleting,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -203,11 +205,11 @@ func newBox(tenant, name string) string {
 
 // Create makes an application, if the quota has room for it. It runs nothing
 // until it is deployed. db must be a transaction.
-func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Environment, name string, s Settings, from Install) (Application, error) {
+func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Environment, name string, s Settings, template string) (Application, error) {
 	if !e.valid() {
 		return Application{}, store.ErrNotFound
 	}
-	if err := from.prepare(&s); err != nil {
+	if err := prepare(template, &s); err != nil {
 		return Application{}, err
 	}
 	if err := errors.Join(input.Name(name), s.check()); err != nil {
@@ -217,7 +219,7 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 	a, err := one(ctx, db, `INSERT INTO applications
 			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, template, volume_gib)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+columns,
-		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, from.Template, from.VolumeGiB)
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, template, s.VolumeGiB)
 	if err != nil {
 		return a, store.Inserted(err)
 	}
@@ -318,8 +320,13 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		if err := t.fits(s); err != nil {
 			return a, err
 		}
+		if s.VolumeGiB < a.VolumeGiB {
+			return a, input.Error(fmt.Sprintf("volumeGiB can only grow, and it is %d", a.VolumeGiB))
+		}
+	} else if s.VolumeGiB != 0 {
+		return a, errNoVolume
 	}
-	if next := withVolume(s, a.VolumeGiB); next != a.need() {
+	if next := s.need(); next != a.need() {
 		if err := fits(ctx, tx, cluster, e.Tenant, a.box, next); err != nil {
 			return a, err
 		}
@@ -330,8 +337,8 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		}
 	}
 	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
-			memory_mib = $6, storage_mib = $7, public = $8, stopped = $9 WHERE box = $1 RETURNING `+columns,
-		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped)
+			memory_mib = $6, storage_mib = $7, public = $8, stopped = $9, volume_gib = $10 WHERE box = $1 RETURNING `+columns,
+		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, s.VolumeGiB)
 	if err != nil {
 		return a, err
 	}

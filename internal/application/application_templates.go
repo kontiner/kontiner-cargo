@@ -49,31 +49,23 @@ func findApplicationTemplate(id string) (ApplicationTemplate, bool) {
 	return applicationTemplates[i], true
 }
 
-// Install says what a new application is installed from. Without a Template, it
-// runs images of the customer and has no volume.
-type Install struct {
-	Template string `json:"template"`
-	// VolumeGiB is the size of the volume.
-	VolumeGiB int `json:"volumeGiB"`
-}
+const errNoVolume = input.Error("volumeGiB is only for an application from a template")
 
-// prepare checks it, and sets what the template decides.
-func (i *Install) prepare(s *Settings) error {
-	if i.Template == "" {
-		if i.VolumeGiB != 0 {
-			return input.Error("volumeGiB is only for an application from a template")
+// prepare sets what the template of a new application decides. Without one, it
+// runs images of the customer.
+func prepare(template string, s *Settings) error {
+	if template == "" {
+		if s.VolumeGiB != 0 {
+			return errNoVolume
 		}
 		return nil
 	}
-	t, ok := findApplicationTemplate(i.Template)
+	t, ok := findApplicationTemplate(template)
 	if !ok {
 		return input.Error("template must be the ID of one in /v1/application-templates")
 	}
-	if i.VolumeGiB == 0 {
-		i.VolumeGiB = 5
-	}
-	if err := between("volumeGiB", i.VolumeGiB, 1, 1000); err != nil {
-		return err
+	if s.VolumeGiB == 0 {
+		s.VolumeGiB = 5
 	}
 	s.Port, s.HealthPath = t.port, t.path
 	return t.fits(*s)
@@ -89,7 +81,7 @@ func (t ApplicationTemplate) fits(s Settings) error {
 	case s.MemoryMiB < t.MinMemoryMiB:
 		return input.Error(fmt.Sprintf("memoryMiB must be at least %d for %s", t.MinMemoryMiB, t.Name))
 	}
-	return nil
+	return between("volumeGiB", s.VolumeGiB, 1, 1000)
 }
 
 // errFixedImage is the answer to another image for an application from a
@@ -103,13 +95,4 @@ func (a Application) canBuild() error {
 		return errFixedImage
 	}
 	return nil
-}
-
-// need is that of the settings, and the volume.
-func (a Application) need() need { return withVolume(a.Settings, a.VolumeGiB) }
-
-func withVolume(s Settings, volumeGiB int) need {
-	n := s.need()
-	n.StorageMiB += int64(volumeGiB) * 1024
-	return n
 }

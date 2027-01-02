@@ -27,7 +27,7 @@ func TestApplicationTemplates(t *testing.T) {
 		}
 		seen[x.ID] = true
 		s := Defaults
-		s.MemoryMiB, s.Port, s.HealthPath = x.MinMemoryMiB, x.port, x.path
+		s.MemoryMiB, s.Port, s.HealthPath, s.VolumeGiB = x.MinMemoryMiB, x.port, x.path, 5
 		if err := errors.Join(s.check(), x.fits(s)); err != nil {
 			t.Errorf("%s: %v", x.ID, err)
 		}
@@ -37,31 +37,31 @@ func TestApplicationTemplates(t *testing.T) {
 func TestInstallApplication(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	create := func(name string, s Settings, from Install) (a Application, err error) {
+	create := func(name string, s Settings, template string) (a Application, err error) {
 		err = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-			a, err = Create(ctx, tx, f.all, f.env, name, s, from)
+			a, err = Create(ctx, tx, f.all, f.env, name, s, template)
 			return err
 		})
 		return a, err
 	}
-	two, small := Defaults, Defaults
-	two.Replicas, small.MemoryMiB = 2, 256
+	two, small, three, huge := Defaults, Defaults, Defaults, Defaults
+	two.Replicas, small.MemoryMiB, three.VolumeGiB, huge.VolumeGiB = 2, 256, 3, 1001
 	for what, x := range map[string]struct {
-		s    Settings
-		from Install
+		s        Settings
+		template string
 	}{
-		"unknown":           {Defaults, Install{Template: "nothing"}},
-		"database":          {Defaults, Install{Template: "redis"}},
-		"volume alone":      {Defaults, Install{VolumeGiB: 5}},
-		"volume too big":    {Defaults, Install{"uptime-kuma", 1001}},
-		"two replicas":      {two, Install{Template: "uptime-kuma"}},
-		"too little memory": {small, Install{Template: "uptime-kuma"}},
+		"unknown":           {Defaults, "nothing"},
+		"database":          {Defaults, "redis"},
+		"volume alone":      {three, ""},
+		"volume too big":    {huge, "uptime-kuma"},
+		"two replicas":      {two, "uptime-kuma"},
+		"too little memory": {small, "uptime-kuma"},
 	} {
-		if _, err := create("watch", x.s, x.from); !errors.As(err, new(input.Error)) {
+		if _, err := create("watch", x.s, x.template); !errors.As(err, new(input.Error)) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	a, err := create("watch", Defaults, Install{"uptime-kuma", 3})
+	a, err := create("watch", three, "uptime-kuma")
 	if err != nil || a.Port != 3001 || a.Template != "uptime-kuma" || a.VolumeGiB != 3 || a.need().StorageMiB != 1024+3*1024 {
 		t.Fatalf("%+v, %v", a, err)
 	}
@@ -107,19 +107,29 @@ func TestInstallApplication(t *testing.T) {
 	}
 	for _, change := range []func(*Settings){
 		func(s *Settings) { s.Replicas = 2 }, func(s *Settings) { s.Port = 8080 }, func(s *Settings) { s.HealthPath = "/x" }, func(s *Settings) { s.MemoryMiB = 128 },
+		func(s *Settings) { s.VolumeGiB = 2 }, func(s *Settings) { s.VolumeGiB = 1001 },
 	} {
 		if err := update(change); !errors.As(err, new(input.Error)) {
 			t.Errorf("got %v", err)
 		}
 	}
-	if err := update(func(s *Settings) { s.MemoryMiB = 1024 }); err != nil {
+	if err := update(func(s *Settings) { s.MemoryMiB, s.VolumeGiB = 1024, 7 }); err != nil {
 		t.Fatal(err)
 	}
+	if a, err := Get(ctx, f.db, f.env, "watch"); err != nil || a.VolumeGiB != 7 || a.need().StorageMiB != 1024+7*1024 {
+		t.Errorf("%+v, %v", a, err)
+	}
+	f.do(func(tx pgx.Tx) error {
+		if _, err := Update(ctx, tx, f.all, f.env, "web", func(s *Settings) error { s.VolumeGiB = 5; return nil }); !errors.Is(err, errNoVolume) {
+			t.Errorf("a volume for an image of the customer: %v", err)
+		}
+		return nil
+	})
 	if d, err = deploy(""); err != nil {
 		t.Fatal(err)
 	}
 	finished(d)
-	if m := f.fake.Manifest(a.box); !strings.Contains(m, "memory: 1024Mi") || !strings.Contains(m, "louislam/uptime-kuma:") {
+	if m := f.fake.Manifest(a.box); !strings.Contains(m, "memory: 1024Mi") || !strings.Contains(m, "size: 7Gi\n") || !strings.Contains(m, "louislam/uptime-kuma:") {
 		t.Errorf("manifest:\n%s", m)
 	}
 
