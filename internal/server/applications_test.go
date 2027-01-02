@@ -59,7 +59,8 @@ func TestApplicationSettings(t *testing.T) {
 	wantError(t, a.call("owner", "POST", environmentsPath+"/missing/applications", `{"name":"x"}`), http.StatusNotFound, CodeNotFound)
 	wantError(t, a.call("owner", "GET", environmentsPath+"/missing/applications", ""), http.StatusNotFound, CodeNotFound)
 	wantError(t, a.call("owner", "DELETE", environmentsPath+"/production", ""), http.StatusConflict, CodeNotEmpty)
-	if b := a.want(200, "viewer", "GET", appsPath, ""); strings.Contains(b, "cargo-") {
+	// The internal address has it, and nothing else.
+	if b := a.want(200, "viewer", "GET", appsPath, ""); strings.Count(b, "cargo-") != strings.Count(b, `"internalUrl":"http://web.cargo-`) {
 		t.Errorf("shows the name of the Box: %s", b)
 	}
 }
@@ -212,23 +213,13 @@ func TestURLOfAnApplication(t *testing.T) {
 	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"url":"https://bank.apps.example.com"}`), http.StatusBadRequest, CodeInvalidRequest)
 }
 
-func TestCallersOfAnApplication(t *testing.T) {
+func TestInternalURLOfAnApplication(t *testing.T) {
 	a := newAppAPI(t)
-	if b := a.want(200, "viewer", "GET", appsPath+"/web", ""); !strings.Contains(b, `"callers":[]`) || strings.Contains(b, "internalUrl") {
-		t.Errorf("nobody may call it: %s", b)
-	}
-	b := a.want(201, "owner", "POST", appsPath, `{"name":"api","port":3000,"callers":["web"]}`)
-	if !strings.Contains(b, `"callers":["web"]`) || !regexp.MustCompile(`"internalUrl":"http://web\.cargo-api-[a-z0-9]+\.kontiner\.internal:3000"`).MatchString(b) {
+	b := a.want(201, "owner", "POST", appsPath, `{"name":"api","port":3000}`)
+	if !regexp.MustCompile(`"internalUrl":"http://web\.cargo-api-[a-z0-9]+\.kontiner\.internal:3000"`).MatchString(b) {
 		t.Errorf("made: %s", b)
 	}
-	wantError(t, a.call("developer", "PATCH", appsPath+"/api", `{"callers":[]}`), http.StatusForbidden, CodeForbidden)
-	for _, body := range []string{`{"callers":["missing"]}`, `{"callers":["api"]}`, `{"callers":["web","web"]}`, `{"callers":["*"]}`, `{"callers":"web"}`, `{"callers":null}`} {
-		wantError(t, a.call("owner", "PATCH", appsPath+"/api", body), http.StatusBadRequest, CodeInvalidRequest)
-	}
-	if b := a.want(200, "owner", "PATCH", appsPath+"/api", `{"port":3001}`); !strings.Contains(b, `"callers":["web"]`) || !strings.Contains(b, `internal:3001"`) {
-		t.Errorf("another setting: %s", b)
-	}
-	if b := a.want(200, "owner", "PATCH", appsPath+"/api", `{"callers":[]}`); !strings.Contains(b, `"callers":[]`) || strings.Contains(b, "internalUrl") {
-		t.Errorf("none any more: %s", b)
+	if b := a.want(200, "owner", "PATCH", appsPath+"/api", `{"port":3001}`); !strings.Contains(b, `internal:3001"`) {
+		t.Errorf("another port: %s", b)
 	}
 }

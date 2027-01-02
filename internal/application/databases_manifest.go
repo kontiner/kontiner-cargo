@@ -39,9 +39,10 @@ type databaseWorkload struct {
 	StopTimeout string    `yaml:"stopTimeout"`
 }
 
-// databaseManifest describes the Box of a database. Only the application can
-// connect to it.
-func databaseManifest(t Template, box, application string, s DatabaseSettings) (string, error) {
+// databaseManifest describes the Box of a database. The applications of the
+// environment can connect to it, with its password. The one it was made for is
+// named too: it joins the group only when it is deployed again.
+func databaseManifest(e Environment, t Template, box, application string, s DatabaseSettings) (string, error) {
 	files, err := t.scripts()
 	if err != nil {
 		return "", err
@@ -51,7 +52,7 @@ func databaseManifest(t Template, box, application string, s DatabaseSettings) (
 		replicas = 0
 	}
 	return encode(
-		document{version, "Box", metadata{box}, map[string][]sizedMember{"members": {
+		document{version, "Box", metadata{box}, boxSpec{e.networkGroup(), []sizedMember{
 			{member{"Volume", box}, fmt.Sprintf("%dGi", s.StorageGiB)}, {member{"Workload", t.ID}, ""}, {member{"Service", t.ID}, ""}}}},
 		document{version, "Workload", metadata{t.ID}, databaseWorkload{
 			Image:       t.image,

@@ -2,8 +2,7 @@ package application
 
 import (
 	"context"
-	"encoding/json"
-	"slices"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,86 +11,42 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/operation"
 )
 
-func TestCallers(t *testing.T) {
-	f := setup(t)
-	ctx := context.Background()
-	add := func(e Environment, name string) (a Application) {
-		t.Helper()
-		f.do(func(tx pgx.Tx) (err error) {
-			a, err = Create(ctx, tx, nil, e, name, Defaults, "")
-			return err
-		})
-		return a
-	}
-	change := func(body string) (a Application, err error) {
-		err = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) (err error) {
-			a, err = Update(ctx, tx, nil, f.env, "web", func(s *Settings) error { return json.Unmarshal([]byte(body), s) })
-			return err
-		})
-		return a, err
-	}
-	// runs deploys, and returns the Boxes that the cluster lets in.
-	runs := func() (boxes []string) {
-		t.Helper()
-		f.wait(f.deploy(image("a")), operation.Succeeded)
-		_, list, shared := strings.Cut(f.fake.Manifest(f.app().box), "shareWith:\n")
-		for _, line := range strings.Split(list, "\n") {
-			box, ok := strings.CutPrefix(line, "    - ")
-			if !shared || !ok {
-				break
-			}
-			boxes = append(boxes, box)
+func TestNetworkGroup(t *testing.T) {
+	seen := map[string]bool{}
+	for _, e := range []Environment{{"acme", "shop", "production"}, {"acme", "shop", "staging"}, {"acme", "shop-production", "a"}, {"acme", "shop", "production-a"}} {
+		g := e.networkGroup()
+		if !regexp.MustCompile(`^env-[0-9a-f]{16}$`).MatchString(g) || seen[g] {
+			t.Errorf("%v: %s", e, g)
 		}
-		return boxes
+		seen[g] = true
 	}
-	one, two := add(f.env, "one"), add(f.env, "two")
+}
+
+// The applications and databases of an environment reach each other.
+func TestEnvironmentIsANetwork(t *testing.T) {
+	f := setup(t)
+	a := f.app()
+	if want := "http://web." + a.box + ".kontiner.internal:8080"; a.InternalURL != want {
+		t.Errorf("got %s, want %s", a.InternalURL, want)
+	}
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	line := "networkGroup: " + f.env.networkGroup() + "\n"
+	if m := f.fake.Manifest(a.box); !strings.Contains(m, line) || strings.Contains(m, "shareWith") {
+		t.Errorf("manifest:\n%s", m)
+	}
+	if d := f.createDatabase("db"); !strings.Contains(f.fake.Manifest(f.waitDatabase("db", operation.Succeeded).box), line) {
+		t.Errorf("manifest of the database:\n%s", f.fake.Manifest(d.box))
+	}
 	staging := f.environment(Environment{"acme", "shop", "staging"})
-	add(staging, "far")
-	if got := runs(); got != nil {
-		t.Errorf("nobody was named: %v", got)
-	}
-
-	if a, err := change(`{"callers":["two","one"]}`); err != nil || !slices.Equal(a.Callers, []string{"one", "two"}) {
-		t.Fatalf("got %v, %v", a.Callers, err)
-	}
-	if got := runs(); !slices.Equal(got, []string{one.box, two.box}) {
-		t.Errorf("got %v", got)
-	}
-	// As many as before, so that the old list must not be overwritten.
-	add(f.env, "zed")
-	if a, err := change(`{"callers":["one","zed"]}`); err != nil || !slices.Equal(a.Callers, []string{"one", "zed"}) {
-		t.Errorf("got %v, %v", a.Callers, err)
-	}
-	if a, err := change(`{"callers":["one","two"]}`); err != nil || !slices.Equal(a.Callers, []string{"one", "two"}) {
-		t.Errorf("got %v, %v", a.Callers, err)
-	}
-
-	// One of another environment has a name that is not in this one.
-	if _, err := change(`{"callers":["one","far"]}`); err == nil || !strings.HasSuffix(err.Error(), "no application far") {
-		t.Errorf("another environment: %v", err)
-	}
-	if a := f.app(); !slices.Equal(a.Callers, []string{"one", "two"}) {
-		t.Errorf("a wrong change was kept: %v", a.Callers)
-	}
-
-	// One that is being deleted does not count, and does not block a change.
-	f.do(func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE applications SET deleting = true WHERE box = $1", one.box)
+	f.create(staging, "web")
+	var d Deployment
+	f.do(func(tx pgx.Tx) (err error) {
+		d, err = Deploy(context.Background(), tx, staging, "web", image("a"))
 		return err
 	})
-	if a, err := change(`{"port":3000}`); err != nil || !slices.Equal(a.Callers, []string{"two"}) {
-		t.Errorf("got %v, %v", a.Callers, err)
-	}
-	if _, err := change(`{"callers":["one","two"]}`); err == nil {
-		t.Error("one that is being deleted can be named")
-	}
-	// A new one with the same name is somebody else.
-	f.do(func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "DELETE FROM applications WHERE box = $1", one.box)
-		return err
+	f.eventually("the one in staging runs", func() bool {
+		box, err := Box(context.Background(), f.db, staging, "web")
+		m := f.fake.Manifest(box)
+		return err == nil && strings.Contains(m, "networkGroup: "+staging.networkGroup()+"\n") && d.ID != ""
 	})
-	add(f.env, "one")
-	if got := runs(); !slices.Equal(got, []string{two.box}) {
-		t.Errorf("got %v", got)
-	}
 }
