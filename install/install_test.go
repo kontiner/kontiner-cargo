@@ -87,15 +87,19 @@ func TestPostgresIsTheOneOfCustomers(t *testing.T) {
 		t.Fatalf("%d files", len(w.Files))
 	}
 	for _, f := range w.Files {
-		want, err := os.ReadFile(filepath.Join("../internal/application/postgres", filepath.Base(f.Path)))
+		name, ok := map[string]string{"start.sh": "postgres.sh", "ready.sh": "postgres-ready.sh"}[filepath.Base(f.Path)]
+		if !ok {
+			t.Fatalf("no template has %s", f.Path)
+		}
+		want, err := os.ReadFile(filepath.Join("../internal/application/templates", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if f.Content != string(want) {
-			t.Errorf("%s differs from the one in internal/application/postgres", f.Path)
+			t.Errorf("%s differs from internal/application/templates/%s", f.Path, name)
 		}
 	}
-	source, err := os.ReadFile("../internal/application/databases_manifest.go")
+	source, err := os.ReadFile("../internal/application/templates.go")
 	if err != nil {
 		t.Fatal(err)
 	}

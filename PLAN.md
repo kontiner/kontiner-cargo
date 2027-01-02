@@ -149,6 +149,7 @@ Kontiner's own registry is not ready for this: one `push` account can overwrite 
 
 ## Templates and databases
 
+- **First version.** PostgreSQL, MariaDB, Redis, and MongoDB are part of Kontiner Cargo, in `internal/application/templates.go`. The catalogs below come later. There is no MySQL: its image has nothing that can answer the HTTP readiness check, and MariaDB works with the same clients.
 - **Catalogs.** Templates live in versioned catalog repositories, apart from Kontiner Cargo. Anyone can make a catalog, and the API says which ones are official. Updating a catalog does not change what is already installed.
 - **Content.** A template holds Box manifests, the fields to ask the user for, and which Secrets to generate. It names images by digest, and workers pull them from where they are published.
 - **Database in one call.** Kontiner Cargo generates a password, creates a Box with a Workload, a Volume, and a Service, and shares the Service with the application's Box. Secrets belong to one Box, so the connection string is also stored as a Secret of the application's Box and read through `secretEnvFrom`. The application gets it once the database is ready, and is then deployed again.

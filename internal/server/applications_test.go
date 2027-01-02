@@ -193,7 +193,7 @@ func TestURLOfAnApplication(t *testing.T) {
 	wantError(t, a.call("developer", "PATCH", appsPath+"/web", `{"public":true}`), http.StatusForbidden, CodeForbidden)
 	wantError(t, a.call("owner", "PATCH", appsPath+"/web", `{"public":"yes"}`), http.StatusBadRequest, CodeInvalidRequest)
 	a.want(200, "owner", "PATCH", appsPath+"/web", `{"public":true}`)
-	const want = `"url":"https://shop-web.apps.example.com"`
+	const want = `"url":"https://shop-web-`
 	for what, b := range map[string]string{
 		"get":    a.want(200, "viewer", "GET", appsPath+"/web", ""),
 		"list":   a.want(200, "viewer", "GET", appsPath, ""),
@@ -203,7 +203,7 @@ func TestURLOfAnApplication(t *testing.T) {
 			t.Errorf("%s: got %s", what, b)
 		}
 	}
-	if b := a.want(201, "owner", "POST", appsPath, `{"name":"api","public":true}`); !strings.Contains(b, `"url":"https://shop-api.apps.example.com"`) {
+	if b := a.want(201, "owner", "POST", appsPath, `{"name":"api","public":true}`); !strings.Contains(b, `"url":"https://shop-api-`) {
 		t.Errorf("make: got %s", b)
 	}
 	if b := a.want(200, "owner", "PATCH", appsPath+"/web", `{"public":false}`); strings.Contains(b, `"url"`) {

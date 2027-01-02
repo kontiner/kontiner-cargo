@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -330,6 +331,15 @@ func TestCargoProgram(t *testing.T) {
 	if pairs, notes := c.m.IngressTLS(own); len(pairs) != 1 || pairs[0].Host != "shop.example.org" || len(notes) != 0 {
 		t.Errorf("certificate of a custom domain: %d, %v", len(pairs), notes)
 	}
+	// Stopped, it has no instances and keeps its addresses, and then it goes on.
+	for _, stopped := range []bool{true, false} {
+		want(200, "PATCH", app+"/web", fmt.Sprintf(`{"stopped":%t}`, stopped))
+		public(true, 2)
+		b, err := operator.GetBox(t.Context(), box)
+		if err != nil || len(b.Workloads) != 1 || (b.Workloads[0].Replicas == 0) != stopped {
+			t.Errorf("stopped %t: %+v, %v", stopped, b.Workloads, err)
+		}
+	}
 	// It is private now, and one application may call it.
 	want(201, "POST", app, `{"name":"website"}`)
 	called := want(200, "PATCH", app+"/web", `{"callers":["website"]}`)
@@ -365,8 +375,9 @@ func entrance(ctx context.Context, c *cluster_) {
 // the wildcard certificate of the operator, and that the tenant has no key.
 func subdomain(t *testing.T, c *cluster_, operator *sdk.Client, box, application string) {
 	t.Helper()
-	const host = "shop-web.apps.example.com"
-	if !strings.Contains(application, `"url":"https://`+host+`"`) {
+	_, host, _ := strings.Cut(application, `"url":"https://`)
+	host, _, _ = strings.Cut(host, `"`)
+	if !regexp.MustCompile(`^shop-web-[a-z2-7]{5}\.apps\.example\.com$`).MatchString(host) {
 		t.Errorf("application: %s", application)
 	}
 	list, err := operator.ListIngresses(t.Context())

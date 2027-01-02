@@ -63,6 +63,9 @@ type Settings struct {
 	StorageMiB int `json:"storageMiB"`
 	// Public gives the application a hostname that everyone can open.
 	Public bool `json:"public"`
+	// Stopped runs no replicas, also after a push. The rest stays, so that it
+	// can go on.
+	Stopped bool `json:"stopped"`
 	// Callers are the applications of the same environment that may call it
 	// inside the cluster, by name.
 	Callers []string `json:"callers"`
@@ -142,7 +145,7 @@ type Deployment struct {
 }
 
 const (
-	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), " + callerNames + ", " + callerBoxes
+	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), " + callerNames + ", " + callerBoxes
 	callerNames = `ARRAY(SELECT c.name FROM application_callers x JOIN applications c ON c.box = x.caller
 		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
 	callerBoxes = `ARRAY(SELECT c.box FROM application_callers x JOIN applications c ON c.box = x.caller
@@ -155,7 +158,7 @@ const (
 
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
-	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public,
+	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public, &a.Stopped,
 		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Callers, &a.callers)
 	a.setURL()
 	a.InternalURL = a.internalURL()
@@ -205,9 +208,9 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 	}
 	box := newBox(e.Tenant, name)
 	a, err := one(ctx, db, `INSERT INTO applications
-			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+columns,
-		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public)
+			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+columns,
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped)
 	if err != nil {
 		return a, store.Inserted(err)
 	}
@@ -305,8 +308,8 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		}
 	}
 	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
-			memory_mib = $6, storage_mib = $7, public = $8 WHERE box = $1 RETURNING `+columns,
-		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public)
+			memory_mib = $6, storage_mib = $7, public = $8, stopped = $9 WHERE box = $1 RETURNING `+columns,
+		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped)
 	if err != nil {
 		return a, err
 	}

@@ -18,7 +18,7 @@ import (
 
 func (f fixture) tryDatabase(name, application, variable string) error {
 	return pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
-		_, err := CreateDatabase(context.Background(), tx, f.all, f.env, name, application, variable, DatabaseDefaults)
+		_, err := CreateDatabase(context.Background(), tx, f.all, f.env, name, DefaultTemplate, application, variable, DatabaseDefaults)
 		return err
 	})
 }
@@ -163,7 +163,7 @@ func TestDatabaseVariableIsNotForUsers(t *testing.T) {
 
 func TestWrongDatabases(t *testing.T) {
 	f := setup(t)
-	for _, c := range [][3]string{{"Main", "web", "X"}, {"main", "missing", "X"}, {"main", "", "X"}, {"main", "web", "1X"}, {"main", "web", "PORT"}, {"main", "web", ""}} {
+	for _, c := range [][3]string{{"Main", "web", "X"}, {"main", "missing", "X"}, {"main", "", "X"}, {"main", "web", "1X"}, {"main", "web", "PORT"}} {
 		if err := f.tryDatabase(c[0], c[1], c[2]); !errors.As(err, new(input.Error)) || strings.Contains(err.Error(), "postgresql:") {
 			t.Errorf("%v: got %v", c, err)
 		}

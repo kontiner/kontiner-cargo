@@ -41,7 +41,7 @@ KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestImage$' ./install >"
 image=$!
 
 # While Loki starts.
-KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^TestPostgresInAContainer$' ./internal/application >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
+KONTINER_CARGO_TEST_DOCKER=1 go test -count=1 -v -run '^Test(Postgres|Templates)InAContainer$' ./internal/application >"$copy/out" 2>&1 || { cat "$copy/out"; exit 1; }
 
 n=0
 until curl -fs "$KONTINER_CARGO_TEST_LOKI_URL/ready" >/dev/null; do

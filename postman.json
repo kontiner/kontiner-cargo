@@ -1657,6 +1657,24 @@
       "description": "PostgreSQL for an application",
       "item": [
         {
+          "name": "List what can be installed for an application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "templates"
+              ]
+            },
+            "description": "Roles: platform, owner, developer, viewer"
+          }
+        },
+        {
           "name": "List the databases of an environment",
           "request": {
             "method": "GET",
@@ -1681,7 +1699,7 @@
           }
         },
         {
-          "name": "Make a PostgreSQL database for an application",
+          "name": "Install a database or another component for an application",
           "request": {
             "method": "POST",
             "header": [
@@ -1725,7 +1743,7 @@
                 "databases"
               ]
             },
-            "description": "Makes a new and empty PostgreSQL 17, which only this application can reach. Once it is ready, the application gets a\nvariable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through\nthe API.\n\nThe user of the application owns the database `app`, and is not a superuser. It can create the extensions that\nPostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.\n\n\nRoles: platform, owner"
+            "description": "Makes a new and empty one of the `template`, by default PostgreSQL, which only this application can reach. Once it is ready, the application gets a\nvariable with the connection string, and is deployed again if it was deployed before. Nobody can read the string through\nthe API.\n\nIn PostgreSQL, the user of the application owns the database `app`, and is not a superuser. It can create the extensions that\nPostgreSQL trusts, such as `pgcrypto` and `pg_trgm`. Text is sorted by code point.\n\n\nRoles: platform, owner"
           }
         },
         {

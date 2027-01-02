@@ -100,6 +100,9 @@ const web = "web"
 func manifest(a Application, image string, vars []Variable) (string, error) {
 	w := workload{Image: image, Replicas: a.Replicas, Readiness: probe{a.HealthPath, a.Port},
 		Env: []variable{{"PORT", strconv.Itoa(a.Port)}}}
+	if a.Stopped {
+		w.Replicas = 0
+	}
 	for _, v := range vars {
 		if v.Secret {
 			w.SecretEnvFrom = append(w.SecretEnvFrom, secretRef{v.ref})
