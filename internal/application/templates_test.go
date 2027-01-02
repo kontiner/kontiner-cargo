@@ -30,6 +30,18 @@ func TestTemplates(t *testing.T) {
 		if got := x.connection("cargo-x", "secret"); !strings.Contains(got, ":secret@"+x.ID+".cargo-x.kontiner.internal:") {
 			t.Errorf("%s: %s", x.ID, got)
 		}
+		names := map[string]bool{}
+		for _, c := range x.credentials("cargo-x", x.Variable, "secret") {
+			if names[c.Name] || !variableRE.MatchString(c.Name) || c.Value == nil || *c.Value == "" {
+				t.Errorf("%s: %+v", x.ID, c)
+			}
+			names[c.Name] = true
+		}
+		for _, end := range []string{"_URL", "_HOST", "_PORT", "_USER", "_PASSWORD"} {
+			if !names[x.prefix+end] {
+				t.Errorf("%s: no %s", x.ID, x.prefix+end)
+			}
+		}
 		s := DatabaseDefaults
 		s.MemoryMiB = x.MinMemoryMiB - 1
 		if x.fits(s) == nil {
@@ -44,7 +56,7 @@ func TestInstallTemplate(t *testing.T) {
 	ctx := context.Background()
 	install := func(name, template, variable string) (d Database, err error) {
 		err = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error {
-			d, err = CreateDatabase(ctx, tx, f.all, f.env, name, template, "web", variable, DatabaseDefaults)
+			d, err = CreateDatabase(ctx, tx, f.all, testKey, f.env, name, template, "web", variable, DatabaseDefaults)
 			return err
 		})
 		return d, err
@@ -158,6 +170,8 @@ func TestTemplatesInAContainer(t *testing.T) {
 			t.Cleanup(func() { _ = exec.Command("docker", "volume", "rm", "-f", volume).Run() })
 			args := []string{"run", "-d", "--user", x.user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", strconv.Itoa(memory), "--memory-swap", strconv.Itoa(memory),
 				"--pids-limit", "512", "--stop-signal", "SIGTERM", "--stop-timeout", "30", "-p", "127.0.0.1::8081",
+				// As in Kontiner, no name can be looked up, not even localhost.
+				"--dns", "127.0.0.1", "-v", write("hosts", "") + ":/etc/hosts:ro",
 				"-v", volume + ":" + x.data, "-v", write("password", password) + ":/run/secrets/credentials/password:ro"}
 			for _, f := range files {
 				args = append(args, "-v", write(filepath.Base(f.Path), f.Content)+":"+f.Path+":ro")

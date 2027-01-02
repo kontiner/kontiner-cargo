@@ -19,6 +19,7 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/database/dbtest"
 	"github.com/kontiner/kontiner-cargo/internal/kontiner/kontinertest"
 	"github.com/kontiner/kontiner-cargo/internal/link"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
@@ -56,6 +57,11 @@ func newAPI(t *testing.T) *api {
 		}
 	}
 	a.s = New(slog.New(slog.NewJSONHandler(a.logs, nil)), db, cluster, nil, nil, nil)
+	key, err := seal.New("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.s.UseKey(key)
 	for name, k := range map[string]struct {
 		tenant string
 		role   auth.Role

@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -75,7 +76,8 @@ func variables(ctx context.Context, db database.DB, box string) ([]Variable, err
 	rows, err := db.Query(ctx, `SELECT * FROM (
 			SELECT name, value, coalesce(secret, ''), size, updated_at, '', false, build FROM variables WHERE box = $1
 			UNION ALL
-			SELECT variable, NULL, secret, secret_size, created_at, name, NOT connected, false FROM databases WHERE application = $1 AND NOT deleting
+			SELECT v, NULL, secret, CASE WHEN v = variable THEN secret_size ELSE 0 END, created_at, name, NOT connected, false
+				FROM databases, unnest(variables) AS v WHERE application = $1 AND NOT deleting
 		) ORDER BY name COLLATE "C"`, box)
 	if err != nil {
 		return nil, err
@@ -251,18 +253,19 @@ func checkChange(now map[string]Variable, set []SetVariable, remove []string) (c
 			changed = append(changed, v)
 		}
 	}
-	secrets, size := 0, 0
+	size := 0
+	secrets := map[string]bool{} // the variables of a database share one
 	for name, v := range after {
 		size += len(name) + v.size
 		if v.Secret {
-			secrets++
+			secrets[cmp.Or(v.ref, name)] = true
 		}
 	}
 	if len(after) > maxVariables {
 		problem("an application can have %d variables, and this makes %d", maxVariables, len(after))
 	}
-	if secrets > maxSecrets {
-		problem("an application can have %d secret variables, and this makes %d", maxSecrets, secrets)
+	if len(secrets) > maxSecrets {
+		problem("an application can have %d secret variables, and this makes %d", maxSecrets, len(secrets))
 	}
 	if size > maxVariableBytes {
 		problem("the variables of an application can have %d bytes together, and this makes %d", maxVariableBytes, size)

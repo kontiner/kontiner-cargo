@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -105,6 +106,10 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 	}
 	for _, v := range vars {
 		if v.Secret {
+			// The variables of a database share one.
+			if slices.Contains(w.SecretEnvFrom, secretRef{v.ref}) {
+				continue
+			}
 			w.SecretEnvFrom = append(w.SecretEnvFrom, secretRef{v.ref})
 		} else {
 			w.Env = append(w.Env, variable{v.Name, *v.Value})

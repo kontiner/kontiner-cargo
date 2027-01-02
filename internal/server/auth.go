@@ -45,6 +45,15 @@ func (s *Server) handle(pattern string, action auth.Action, h handler) {
 	})
 }
 
+// userOf returns who the website says that a request is for.
+func userOf(r *http.Request) (string, error) {
+	user := r.Header.Get(userHeader)
+	if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
+		return "", input.Error(userHeader + " must have at most 200 characters, in UTF-8")
+	}
+	return user, nil
+}
+
 // limited calls h, unless the tenant does too much. Without a name there is
 // no limit.
 func (s *Server) limited(name string, r *http.Request, h func(r *http.Request) error) error {
@@ -89,9 +98,9 @@ type changer func(r *http.Request, key auth.Key, tx pgx.Tx) (result, error)
 // after both are stored. A request with an Idempotency-Key is done once.
 func (s *Server) change(pattern string, action auth.Action, event string, h changer) {
 	s.handle(pattern, action, func(w http.ResponseWriter, r *http.Request, key auth.Key) error {
-		user := r.Header.Get(userHeader)
-		if !utf8.ValidString(user) || utf8.RuneCountInString(user) > 200 || strings.ContainsFunc(user, unicode.IsControl) {
-			return input.Error(userHeader + " must have at most 200 characters, in UTF-8")
+		user, err := userOf(r)
+		if err != nil {
+			return err
 		}
 		if err := readBody(w, r, maxBody, s.bodyTime); err != nil {
 			return err

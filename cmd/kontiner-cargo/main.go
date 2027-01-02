@@ -22,6 +22,7 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/logs"
 	"github.com/kontiner/kontiner-cargo/internal/operation"
 	"github.com/kontiner/kontiner-cargo/internal/registry"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 	"github.com/kontiner/kontiner-cargo/internal/server"
 	"github.com/kontiner/kontiner-cargo/internal/webhook"
 )
@@ -142,7 +143,16 @@ func run() error {
 	for _, run := range background {
 		wg.Go(func() { run(ctx) })
 	}
-	err = server.New(log, db, cluster, history, app, images).Serve(ctx, l, cfg.StopTimeout)
+	key, err := seal.New(cfg.EncryptionKey)
+	if err != nil {
+		return err
+	}
+	if key == nil {
+		log.Warn("no encryption key is set, so the passwords of new databases cannot be shown")
+	}
+	api := server.New(log, db, cluster, history, app, images)
+	api.UseKey(key)
+	err = api.Serve(ctx, l, cfg.StopTimeout)
 	cancel() // also if the server failed
 	wg.Wait()
 	return err

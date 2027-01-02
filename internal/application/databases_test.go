@@ -13,12 +13,24 @@ import (
 
 	"github.com/kontiner/kontiner-cargo/internal/input"
 	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
+var testKey = func() *seal.Key {
+	k, err := seal.New("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// postgresNames are the variables of a database, as names shows them.
+const postgresNames = "DATABASE_URL POSTGRES_DB POSTGRES_HOST POSTGRES_PASSWORD POSTGRES_PORT POSTGRES_URL POSTGRES_USER "
+
 func (f fixture) tryDatabase(name, application, variable string) error {
 	return pgx.BeginFunc(context.Background(), f.db, func(tx pgx.Tx) error {
-		_, err := CreateDatabase(context.Background(), tx, f.all, f.env, name, DefaultTemplate, application, variable, DatabaseDefaults)
+		_, err := CreateDatabase(context.Background(), tx, f.all, testKey, f.env, name, DefaultTemplate, application, variable, DatabaseDefaults)
 		return err
 	})
 }
@@ -110,7 +122,7 @@ func TestDatabase(t *testing.T) {
 	}
 
 	f.fake.Finish(op, sdk.PhaseSucceeded, "")
-	if d = f.waitDatabase("main", operation.Succeeded); !d.Connected || f.names() != "DATABASE_URL " {
+	if d = f.waitDatabase("main", operation.Succeeded); !d.Connected || f.names() != postgresNames {
 		t.Errorf("%+v, %s", d, f.names())
 	}
 	list, _ := Deployments(ctx, f.db, f.env, "web", "", 1)
@@ -149,7 +161,7 @@ func TestDatabaseVariableIsNotForUsers(t *testing.T) {
 		}
 	}
 	f.set(plain("LEVEL", "info"))
-	if got := f.names(); got != "DATABASE_URL LEVEL " {
+	if got := f.names(); got != "DATABASE_URL LEVEL "+strings.TrimPrefix(postgresNames, "DATABASE_URL ") {
 		t.Errorf("variables: %s", got)
 	}
 	f.set(plain("PGHOST", "x"))
@@ -301,5 +313,54 @@ func TestDeleteDatabaseThatIsMade(t *testing.T) {
 	}
 	if err := f.tryDatabase("main", "web", DefaultVariable); err != nil {
 		t.Errorf("the name and variable are not free: %v", err)
+	}
+}
+
+func TestCredentials(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	f.createDatabase("main")
+	f.waitDatabase("main", operation.Succeeded)
+	f.last(operation.Succeeded)
+	got := f.gets()
+	list, err := Credentials(ctx, f.db, testKey, f.env, "main")
+	if err != nil || len(list) != 7 || list[0].Name != DefaultVariable {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	for _, c := range list { // what is shown is what the application has
+		if c.Value == nil || *c.Value == "" || got[c.Name] != *c.Value || c.Secret != strings.Contains(*c.Value, got["POSTGRES_PASSWORD"]) {
+			t.Errorf("%s: %+v, the application has another", c.Name, c)
+		}
+	}
+	if got["POSTGRES_HOST"] == "" || got["POSTGRES_PORT"] != "5432" || got["POSTGRES_USER"] != "app" || got["POSTGRES_DB"] != "app" {
+		t.Errorf("got %v", got)
+	}
+
+	// A second one gets its own name, and does not mix with the first.
+	if err := f.tryDatabase("more-data", "web", ""); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.waitDatabase("more-data", operation.Succeeded); d.Variable != "MORE_DATA_URL" || len(d.Variables) != 1 {
+		t.Errorf("%+v", d)
+	}
+	f.last(operation.Succeeded)
+	if now := f.gets(); now["POSTGRES_PASSWORD"] != got["POSTGRES_PASSWORD"] || now["MORE_DATA_URL"] == "" {
+		t.Error("the variables of the first one changed")
+	}
+
+	// Without the key nothing secret is shown, and with a wrong one it fails.
+	list, err = Credentials(ctx, f.db, nil, f.env, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list {
+		if (c.Value == nil) != c.Secret {
+			t.Errorf("without a key: %+v", c)
+		}
+	}
+	other, _ := seal.New("YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
+	if _, err := Credentials(ctx, f.db, other, f.env, "main"); !errors.Is(err, seal.ErrOpen) {
+		t.Errorf("with another key: %v", err)
 	}
 }

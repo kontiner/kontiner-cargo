@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/kontiner/kontiner-cargo/internal/input"
 	"github.com/kontiner/kontiner-cargo/internal/link"
 	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/seal"
 	"github.com/kontiner/kontiner-cargo/internal/store"
 )
 
@@ -49,8 +51,10 @@ type Database struct {
 	Template string `json:"template"`
 	DatabaseSettings
 	Application string `json:"application"`
-	// Variable has the connection string, in the application.
-	Variable string `json:"variable"`
+	// Variable has the connection string, in the application. Variables are all
+	// that it gets, and begin with that one.
+	Variable  string   `json:"variable"`
+	Variables []string `json:"variables"`
 	// Connected is true once the application gets the variable: from the
 	// deployment on that starts when the database is ready.
 	Connected bool `json:"connected"`
@@ -65,14 +69,14 @@ type Database struct {
 	box, applicationBox string
 }
 
-const databases = `SELECT d.name, d.template, d.storage_gib, d.memory_mib, d.cpu_millis, d.stopped, a.name, d.variable, d.connected, d.deleting,
+const databases = `SELECT d.name, d.template, d.storage_gib, d.memory_mib, d.cpu_millis, d.stopped, a.name, d.variable, d.variables, d.connected, d.deleting,
 		o.state, o.reason, d.operation, d.created_at, d.box, d.application
 	FROM databases d JOIN applications a ON a.box = d.application JOIN operations o ON o.id = d.operation
 	WHERE d.tenant = $1 AND d.project = $2 AND d.environment = $3`
 
 func scanDatabase(row pgx.CollectableRow) (Database, error) {
 	var d Database
-	err := row.Scan(&d.Name, &d.Template, &d.StorageGiB, &d.MemoryMiB, &d.CPUMillis, &d.Stopped, &d.Application, &d.Variable, &d.Connected, &d.Deleting,
+	err := row.Scan(&d.Name, &d.Template, &d.StorageGiB, &d.MemoryMiB, &d.CPUMillis, &d.Stopped, &d.Application, &d.Variable, &d.Variables, &d.Connected, &d.Deleting,
 		&d.State, &d.Reason, &d.Operation, &d.CreatedAt, &d.box, &d.applicationBox)
 	return d, err
 }
@@ -111,8 +115,9 @@ func GetDatabase(ctx context.Context, db database.DB, e Environment, name string
 
 // CreateDatabase starts to make a database for an application of the same
 // environment. Once it is ready the application gets the connection string,
-// and is deployed again if it was deployed before.
-func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment, name, template, application, variable string, s DatabaseSettings) (Database, error) {
+// and is deployed again if it was deployed before. With a key, the password can
+// be read again with Credentials.
+func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, key *seal.Key, e Environment, name, template, application, variable string, s DatabaseSettings) (Database, error) {
 	if !e.valid() {
 		return Database{}, store.ErrNotFound
 	}
@@ -125,9 +130,6 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 	}
 	if err := t.fits(s); err != nil {
 		return Database{}, err
-	}
-	if variable == "" {
-		variable = t.Variable
 	}
 	if !input.ValidName(application) {
 		return Database{}, input.Error("application must be the name of an application in this environment")
@@ -155,6 +157,12 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 	for _, v := range list {
 		now[v.Name] = v
 	}
+	if variable == "" {
+		variable = t.Variable
+		if _, taken := now[variable]; taken {
+			variable = strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_URL"
+		}
+	}
 	if _, taken := now[variable]; taken {
 		return Database{}, input.Error("the application has a variable " + variable + ": remove it, or choose another name with variable")
 	}
@@ -166,10 +174,27 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 	if err != nil {
 		return Database{}, err
 	}
+	// All or only the first: a mix of the variables of two databases would be
+	// wrong in a way that is hard to see.
+	creds := t.credentials(box, variable, password)
+	if slices.ContainsFunc(creds, func(c Credential) bool { _, taken := now[c.Name]; return taken }) || len(now)+len(creds) > maxVariables {
+		creds = creds[:1]
+	}
+	values, names, size := map[string][]byte{}, []string{}, 0
+	for _, c := range creds {
+		values[c.Name] = []byte(*c.Value)
+		names = append(names, c.Name)
+		size += len(*c.Value)
+	}
+	var sealed []byte
+	if key != nil {
+		sealed = key.Seal(password, box)
+	}
 	ref := newSecret()
 	if _, err := tx.Exec(ctx, `INSERT INTO databases (box, tenant, project, environment, name, template, application, variable, secret, secret_size,
-			storage_gib, memory_mib, cpu_millis, stopped, operation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-		box, e.Tenant, e.Project, e.Name, name, t.ID, a.box, variable, ref, len(url), s.StorageGiB, s.MemoryMiB, s.CPUMillis, s.Stopped, op); err != nil {
+			storage_gib, memory_mib, cpu_millis, stopped, operation, variables, sealed_password)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+		box, e.Tenant, e.Project, e.Name, name, t.ID, a.box, variable, ref, size, s.StorageGiB, s.MemoryMiB, s.CPUMillis, s.Stopped, op, names, sealed); err != nil {
 		return Database{}, store.Inserted(err)
 	}
 	if err := fits(ctx, tx, cluster, e.Tenant, box, s.need()); err != nil {
@@ -180,13 +205,39 @@ func CreateDatabase(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Env
 	if err != nil {
 		return Database{}, err
 	}
-	if _, err := tenant.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: map[string][]byte{variable: []byte(url)}}); err != nil {
+	if _, err := tenant.PutSecret(ctx, a.box, ref, sdk.SecretUpdate{Values: values}); err != nil {
 		return Database{}, err
 	}
 	if _, err := tenant.PutSecret(ctx, box, credentials, sdk.SecretUpdate{Values: map[string][]byte{"password": []byte(password)}}); err != nil {
 		return Database{}, err
 	}
 	return GetDatabase(ctx, tx, e, name)
+}
+
+// Credentials returns the variables that the application gets for a database,
+// with their values. Those that hold the password have none if it was not kept.
+func Credentials(ctx context.Context, db database.DB, key *seal.Key, e Environment, name string) ([]Credential, error) {
+	d, err := GetDatabase(ctx, db, e, name)
+	if err != nil {
+		return nil, err
+	}
+	t, ok := findTemplate(d.Template)
+	if !ok {
+		return nil, fmt.Errorf("no template %q", d.Template)
+	}
+	var sealed []byte
+	if err := db.QueryRow(ctx, "SELECT sealed_password FROM databases WHERE box = $1", d.box).Scan(&sealed); err != nil {
+		return nil, err
+	}
+	password := ""
+	if sealed != nil && key != nil {
+		if password, err = key.Open(sealed, d.box); err != nil {
+			return nil, fmt.Errorf("the password of a database: %w", err)
+		}
+	}
+	return slices.DeleteFunc(t.credentials(d.box, d.Variable, password), func(c Credential) bool {
+		return !slices.Contains(d.Variables, c.Name)
+	}), nil
 }
 
 // startDatabase starts the operation that brings the Box of a database to

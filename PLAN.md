@@ -62,7 +62,7 @@ The website keeps its own users, sign-in, and invitations. Kontiner Cargo knows 
 
 - An AI client gets the same actions as the API, with a tenant key and that key's role. A platform key is refused.
 - An action that destroys something, such as deleting a project, or that changes what runs, such as a rollback, takes two calls. The first says what will happen and returns a code that is valid for a short time. The second carries out that action only. Kontiner Cargo enforces this; it does not rely on the AI client.
-- Secret values are never returned.
+- Secret values are never returned, nor the passwords of databases.
 - Logs and repository content can hold text that tries to steer an AI. They are returned as data, marked as untrusted.
 
 ## Kontiner Cargo and Kontiner Portal
