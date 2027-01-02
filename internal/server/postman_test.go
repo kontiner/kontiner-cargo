@@ -44,6 +44,7 @@ var postmanBodies = map[string]string{
 	"rollBack":               `{"deployment": "{{deployment}}"}`,
 	"setAutomaticDeploys":    `{"enabled": true}`,
 	"changeSubdomain":        `{"subdomain": "my-shop"}`,
+	"setCustomDomain":        `{"domain": "shop.example.org"}`,
 	"connectSource":          `{"installationId": {{installation}}, "repository": "siti/shop", "branch": "main"}`,
 	"changeVariables":        `{"set": [{"name": "GREETING", "value": "hello", "secret": false}, {"name": "API_TOKEN", "value": "change me", "secret": true}], "remove": []}`,
 	"deploy":                 `{"image": "docker.io/nginxinc/nginx-unprivileged@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,

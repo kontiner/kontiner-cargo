@@ -104,6 +104,10 @@ type Application struct {
 	// URL is empty without a domain, and unless the application is public. It
 	// works from the next deployment on.
 	URL string `json:"url,omitempty"`
+	// CustomDomain is a hostname of the customer, such as shop.example.org. It
+	// works besides URL, from the next deployment on, while the application is
+	// public.
+	CustomDomain string `json:"customDomain,omitempty"`
 	// InternalURL is for the callers, and empty without any.
 	InternalURL string `json:"internalUrl,omitempty"`
 	Settings
@@ -138,7 +142,7 @@ type Deployment struct {
 }
 
 const (
-	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), " + callerNames + ", " + callerBoxes
+	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), " + callerNames + ", " + callerBoxes
 	callerNames = `ARRAY(SELECT c.name FROM application_callers x JOIN applications c ON c.box = x.caller
 		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
 	callerBoxes = `ARRAY(SELECT c.box FROM application_callers x JOIN applications c ON c.box = x.caller
@@ -152,7 +156,7 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.Callers, &a.callers)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Callers, &a.callers)
 	a.setURL()
 	a.InternalURL = a.internalURL()
 	return a, err

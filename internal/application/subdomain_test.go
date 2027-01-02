@@ -258,6 +258,56 @@ func TestChangeSubdomain(t *testing.T) {
 	}
 }
 
+func TestCustomDomain(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := SetDomain(ctx, f.db, "apps.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	set := func(name, to string) (a Application, err error) {
+		t.Helper()
+		err = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { a, err = SetCustomDomain(ctx, tx, f.env, name, to); return err })
+		return a, err
+	}
+	const own = "host: shop.example.org\n"
+	f.publish(true)
+	for range 2 {
+		if a, err := set("web", "shop.example.org"); err != nil || a.CustomDomain != "shop.example.org" || a.URL != "https://shop-web.apps.example.com" {
+			t.Fatalf("got %+v, %v", a, err)
+		}
+	}
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	if m := f.fake.Manifest(f.app().box); !strings.Contains(m, own) || !strings.Contains(m, "host: shop-web.apps.example.com\n") || !strings.Contains(m, "tlsRef: custom-domain\n") {
+		t.Errorf("not at both addresses:\n%s", m)
+	}
+
+	f.create(f.env, "two")
+	if _, err := set("two", "shop.example.org"); !errors.Is(err, store.ErrExists) {
+		t.Errorf("in use: %v", err)
+	}
+	for _, s := range []string{"apps.example.com", "x.apps.example.com", "https://a.com", "a.com/", "A.com", "*.a.com", "localhost", "10.0.0.1", "a.com.", strings.Repeat("a.", 130) + "com"} {
+		if _, err := set("two", s); err == nil {
+			t.Errorf("%q is accepted", s)
+		}
+	}
+	if _, err := set("two", "myapps.example.com"); err != nil {
+		t.Errorf("only looks like the domain of the operator: %v", err)
+	}
+
+	// Private has no address at all, and without a domain it is free.
+	f.publish(false)
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	if m := f.fake.Manifest(f.app().box); strings.Contains(m, "Ingress") {
+		t.Errorf("private:\n%s", m)
+	}
+	if a, err := set("web", ""); err != nil || a.CustomDomain != "" {
+		t.Errorf("removed: %+v, %v", a, err)
+	}
+	if _, err := set("two", "shop.example.org"); err != nil {
+		t.Errorf("after the first left it: %v", err)
+	}
+}
+
 // TestSubdomainSaysTheEnvironment makes the application of staging first.
 func TestSubdomainSaysTheEnvironment(t *testing.T) {
 	f := setup(t)

@@ -323,6 +323,13 @@ func TestCargoProgram(t *testing.T) {
 		t.Errorf("Boxes: %+v", list)
 	}
 	subdomain(t, c, operator, box, want(200, "GET", app+"/web", ""))
+	// A domain of the customer works besides it, with a certificate that Kontiner makes.
+	want(200, "PUT", app+"/web/custom-domain", `{"domain":"shop.example.org"}`)
+	public(true, 2)
+	own := []master.IngressRoute{{Box: box, Ingress: "custom-domain", Host: "shop.example.org", TLSRef: "custom-domain"}}
+	if pairs, notes := c.m.IngressTLS(own); len(pairs) != 1 || pairs[0].Host != "shop.example.org" || len(notes) != 0 {
+		t.Errorf("certificate of a custom domain: %d, %v", len(pairs), notes)
+	}
 	// It is private now, and one application may call it.
 	want(201, "POST", app, `{"name":"website"}`)
 	called := want(200, "PATCH", app+"/web", `{"callers":["website"]}`)
