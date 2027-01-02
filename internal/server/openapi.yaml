@@ -780,6 +780,50 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/subdomain:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    put:
+      operationId: changeSubdomain
+      tags: [Applications]
+      summary: Change the subdomain of an application
+      description: |
+        The new address works from the next deployment on, and the old one stops then. To use it at once, deploy without an image.
+        The old name stays with the tenant, so it can be used again. A name that another application has, or another tenant ever
+        had, is refused with `already_exists`. Some names, such as `www` and `admin`, are reserved.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subdomain]
+              additionalProperties: false
+              properties:
+                subdomain:
+                  type: string
+                  minLength: 3
+                  maxLength: 63
+                  pattern: "^[a-z0-9](-?[a-z0-9])*$"
+                  example: my-shop
+                  description: The part before the domain of the operator, with single hyphens only
+      responses:
+        "200":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/repository:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -2197,8 +2241,8 @@ components:
           description: |
             Where the application is on the internet, such as `https://shop-web.apps.example.com`. It works from the next deployment
             on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
-            with a random part if that is taken or too long. It does not change, and stays with the tenant when the application is
-            deleted. Missing if the application is not `public`, or the operator set no domain.
+            with a random part if that is taken or too long. It changes only with `PUT …/subdomain`, and stays with the tenant when the
+            application is deleted. Missing if the application is not `public`, or the operator set no domain.
         internalUrl:
           type: string
           format: uri
@@ -2455,6 +2499,25 @@ components:
         reason:
           type: string
           description: Such as why it failed
+        cpuMillis:
+          type: integer
+          description: The CPU that it uses, in thousandths of a core, as of some seconds ago. Missing when it is not known, so do not show that as 0.
+        memoryBytes:
+          type: integer
+          format: int64
+          description: The memory that it uses, as of some seconds ago. Missing when it is not known.
+        receivedBytes:
+          type: integer
+          format: int64
+          description: What it received over the network since it started, also from inside the cluster. Take the difference of two answers for a rate. Missing when it is not known.
+        sentBytes:
+          type: integer
+          format: int64
+          description: The same for what it sent
+        storageBytes:
+          type: integer
+          format: int64
+          description: About what it wrote to files, towards its `storageMiB`, as of half a minute ago. Missing when it is not known.
     NewDatabase:
       type: object
       required: [name, application]

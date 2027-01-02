@@ -152,12 +152,17 @@ func TestApplicationStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.cluster.SetInstances(box,
-		sdk.Instance{ID: "web-1", Phase: "Ready", Ready: true, Node: "worker-7", IP: "10.9.8.7"},
-		sdk.Instance{ID: "web-2", Phase: "Ready", Ready: true, Stopping: true},
+		sdk.Instance{ID: "web-1", Phase: "Ready", Ready: true, Node: "worker-7", IP: "10.9.8.7",
+			Usage: &sdk.InstanceUsage{CPUCores: new(0.1234), MemoryBytes: new(uint64(1 << 20)),
+				ReceivedBytes: new(uint64(5)), SentBytes: new(uint64(6)), StorageBytes: new(uint64(0))}},
+		sdk.Instance{ID: "web-2", Phase: "Ready", Ready: true, Stopping: true, Usage: &sdk.InstanceUsage{}},
 		sdk.Instance{ID: "web-3", Phase: "Failed", Reason: "exit code 1"})
 	b := a.want(200, "viewer", "GET", path, "")
 	if !strings.Contains(b, `"ready":1`) || !strings.Contains(b, "exit code 1") || strings.Contains(b, "worker-7") || strings.Contains(b, "10.9.8.7") {
 		t.Errorf("got %s", b)
+	}
+	if !strings.Contains(b, `"cpuMillis":123,"memoryBytes":1048576,"receivedBytes":5,"sentBytes":6,"storageBytes":0}`) || strings.Count(b, "cpuMillis") != 1 {
+		t.Errorf("usage: %s", b)
 	}
 	a.cluster.Fail(&sdk.TransportError{Err: errors.New("dial 10.0.0.1")})
 	w := a.call("viewer", "GET", path, "")
