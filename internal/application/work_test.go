@@ -75,7 +75,7 @@ func setup(t *testing.T) fixture {
 		_, err1 := tenant.Create(ctx, tx, "acme", "")
 		_, err2 := tenant.CreateProject(ctx, tx, "acme", "shop", "")
 		_, err3 := tenant.CreateEnvironment(ctx, tx, "acme", "shop", "production")
-		_, err4 := Create(ctx, tx, f.all, f.env, "web", Defaults, Install{})
+		_, err4 := Create(ctx, tx, f.all, f.env, "web", Defaults, "")
 		_, err5 := f.all.Connect(ctx, tx, "acme", false, nil)
 		return errors.Join(err1, err2, err3, err4, err5)
 	})
@@ -283,7 +283,7 @@ func TestDeleteBeforeTheFirstDeployment(t *testing.T) {
 		return errors.Is(err, store.ErrNotFound)
 	})
 	// The name can be used again, and gets another Box.
-	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.all, f.env, "web", Defaults, Install{}); return err })
+	f.do(func(tx pgx.Tx) error { _, err := Create(ctx, tx, f.all, f.env, "web", Defaults, ""); return err })
 	if f.app().box == old {
 		t.Error("the same Box")
 	}

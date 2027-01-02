@@ -2356,6 +2356,11 @@ components:
           minimum: 16
           maximum: 20480
           description: "The most that each copy may write to files. They are lost when it stops."
+        volumeGiB:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: The size of the volume of an application from a template. It can only grow. A change is used from the next deployment on.
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.

@@ -33,7 +33,7 @@ type need struct {
 
 func (s Settings) need() need {
 	n := int64(s.Replicas)
-	return need{int64(s.CPUMillis) * n, int64(s.MemoryMiB) * n, int64(s.StorageMiB) * n, n}
+	return need{int64(s.CPUMillis) * n, int64(s.MemoryMiB) * n, int64(s.StorageMiB)*n + int64(s.VolumeGiB)*1024, n}
 }
 
 // databaseFilesMiB is for the files of a database outside its volume.
