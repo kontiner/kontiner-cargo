@@ -1070,6 +1070,56 @@
           }
         },
         {
+          "name": "Change the subdomain of an application",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Kontiner-Cargo-User",
+                "value": "",
+                "description": "The user of your website for whom you make the request, for the activity log. It is not verified. UTF-8.",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\"subdomain\": \"my-shop\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/tenants/{{tenant}}/projects/{{project}}/environments/{{environment}}/applications/{{application}}/subdomain",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "tenants",
+                "{{tenant}}",
+                "projects",
+                "{{project}}",
+                "environments",
+                "{{environment}}",
+                "applications",
+                "{{application}}",
+                "subdomain"
+              ]
+            },
+            "description": "The new address works from the next deployment on, and the old one stops then. To use it at once, deploy without an image.\nThe old name stays with the tenant, so it can be used again. A name that another application has, or another tenant ever\nhad, is refused with `already_exists`. Some names, such as `www` and `admin`, are reserved.\n\n\nRoles: platform, owner"
+          }
+        },
+        {
           "name": "Get the repository that an application is built from",
           "request": {
             "method": "GET",

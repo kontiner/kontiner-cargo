@@ -35,6 +35,8 @@ func (s *Server) applicationRoutes() {
 	s.change("POST "+one+"/rollbacks", auth.Deploy, "application.rollback", s.rollback)
 	s.change("PUT "+one+"/automatic-deploys", auth.Deploy, "application.automatic-deploys", setAutomaticDeploys)
 
+	s.change("PUT "+one+"/subdomain", auth.SetLimits, "application.subdomain", changeSubdomain)
+
 	// The values of variables are for those who may change them.
 	s.handle("GET "+one+"/variables", auth.EditVariables, s.listVariables)
 	s.change("PATCH "+one+"/variables", auth.EditVariables, "application.variables", s.changeVariables)
@@ -250,6 +252,18 @@ func setAutomaticDeploys(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error)
 	}
 	name := r.PathValue("application")
 	a, err := application.SetAutomaticDeploys(r.Context(), tx, environmentOf(r), name, *in.Enabled)
+	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
+}
+
+func changeSubdomain(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	var in struct {
+		Subdomain string `json:"subdomain"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	name := r.PathValue("application")
+	a, err := application.ChangeSubdomain(r.Context(), tx, environmentOf(r), name, in.Subdomain)
 	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
 }
 

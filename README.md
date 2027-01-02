@@ -93,6 +93,8 @@ The deployment of a public application succeeds only when the entrance has its a
 
 **Open one application yourself after that.** Without the certificate, deployments succeed but browsers warn, and Kontiner Cargo does not see it. A new domain, or none, is used by each application from its next deployment on. The old addresses then stop.
 
+An owner can pick another name with `PUT …/applications/web/subdomain` and `{"subdomain":"my-shop"}`. It is used from the next deployment on, and then the old address stops. Names such as `www` and `admin` are reserved, and a tenant can hold at most 100 names when it picks a new one.
+
 A subdomain stays with its application while that is private, and with its tenant when the application is deleted, so that no other customer gets its visitors.
 
 ### Calls between applications

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -255,6 +256,15 @@ type Instance struct {
 	Ready    bool   `json:"ready"`
 	Stopping bool   `json:"stopping,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// What it used at the last report of its worker, which is seconds ago. Nil
+	// when that is not known, which is not the same as 0.
+	CPUMillis   *int    `json:"cpuMillis,omitempty"`
+	MemoryBytes *uint64 `json:"memoryBytes,omitempty"`
+	// ReceivedBytes and SentBytes count from its start. StorageBytes is towards
+	// its storageMiB.
+	ReceivedBytes *uint64 `json:"receivedBytes,omitempty"`
+	SentBytes     *uint64 `json:"sentBytes,omitempty"`
+	StorageBytes  *uint64 `json:"storageBytes,omitempty"`
 }
 
 // Status is what runs now.
@@ -286,7 +296,14 @@ func GetStatus(ctx context.Context, db *pgxpool.Pool, cluster *link.Cluster, e E
 		if i.Ready && !i.Stopping {
 			s.Ready++
 		}
-		s.Instances = append(s.Instances, Instance{i.ID, i.Phase, i.Ready, i.Stopping, i.Reason})
+		out := Instance{ID: i.ID, Phase: i.Phase, Ready: i.Ready, Stopping: i.Stopping, Reason: i.Reason}
+		if u := i.Usage; u != nil {
+			out.MemoryBytes, out.ReceivedBytes, out.SentBytes, out.StorageBytes = u.MemoryBytes, u.ReceivedBytes, u.SentBytes, u.StorageBytes
+			if u.CPUCores != nil {
+				out.CPUMillis = new(int(math.Round(*u.CPUCores * 1000)))
+			}
+		}
+		s.Instances = append(s.Instances, out)
 	}
 	return s, nil
 }

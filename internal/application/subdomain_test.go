@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kontiner/kontiner-cargo/internal/operation"
+	"github.com/kontiner/kontiner-cargo/internal/store"
 	"github.com/kontiner/kontiner-cargo/internal/tenant"
 )
 
@@ -180,6 +182,79 @@ func TestSubdomains(t *testing.T) {
 	}
 	if a := f.create(f.env, "web"); a.URL != "https://shop-web.apps.example.com" {
 		t.Errorf("made again: %q", a.URL)
+	}
+}
+
+func TestCheckSubdomain(t *testing.T) {
+	for _, s := range []string{"abc", "my-shop", "a-1", "123", strings.Repeat("a", 63)} {
+		if err := checkSubdomain(s); err != nil {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+	for _, s := range []string{"", "ab", "My-shop", "-shop", "shop-", "a--b", "xn--bcher-kva", "a.b", "a_b", "shop\n", "www", "admin", strings.Repeat("a", 64)} {
+		if checkSubdomain(s) == nil {
+			t.Errorf("%q is accepted", s)
+		}
+	}
+}
+
+func TestChangeSubdomain(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := SetDomain(ctx, f.db, "apps.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	change := func(e Environment, name, to string) (a Application, err error) {
+		t.Helper()
+		err = pgx.BeginFunc(ctx, f.db, func(tx pgx.Tx) error { a, err = ChangeSubdomain(ctx, tx, e, name, to); return err })
+		return a, err
+	}
+	f.publish(true)
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	for range 2 { // the same name again changes nothing
+		if a, err := change(f.env, "web", "my-shop"); err != nil || a.URL != "https://my-shop.apps.example.com" || a.Current == nil {
+			t.Fatalf("got %+v, %v", a, err)
+		}
+	}
+	if m := f.fake.Manifest(f.app().box); !strings.Contains(m, "host: shop-web.apps.example.com\n") {
+		t.Errorf("it moved before a deployment:\n%s", m)
+	}
+	f.wait(f.deploy(image("a")), operation.Succeeded)
+	if m := f.fake.Manifest(f.app().box); !strings.Contains(m, "host: my-shop.apps.example.com\n") || strings.Contains(m, "shop-web.apps") {
+		t.Errorf("after a deployment:\n%s", m)
+	}
+
+	// Names of another application, and of another tenant, also one that it left.
+	f.create(f.env, "two")
+	if _, err := change(f.env, "two", "my-shop"); !errors.Is(err, store.ErrExists) {
+		t.Errorf("in use: %v", err)
+	}
+	if _, err := tenant.Create(ctx, f.db, "other", ""); err != nil {
+		t.Fatal(err)
+	}
+	other := f.environment(Environment{"other", "shop", "production"})
+	f.create(other, "web")
+	for _, name := range []string{"my-shop", "shop-web"} {
+		if _, err := change(other, "web", name); !errors.Is(err, store.ErrExists) {
+			t.Errorf("%s of another tenant: %v", name, err)
+		}
+	}
+	if _, err := change(f.env, "web", "www"); err == nil {
+		t.Error("a reserved name is accepted")
+	}
+	if _, err := change(f.env, "none", "free-name"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("no application: %v", err)
+	}
+
+	// Too many names. One from before can still be used.
+	if _, err := f.db.Exec(ctx, "INSERT INTO subdomains (name, tenant) SELECT 'n-' || i, 'acme' FROM generate_series(1, $1::int) i", maxSubdomains); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := change(f.env, "web", "one-more"); err == nil {
+		t.Error("there is no limit")
+	}
+	if a, err := change(f.env, "web", "shop-web"); err != nil || a.URL != "https://shop-web.apps.example.com" {
+		t.Errorf("back to the old name: %q, %v", a.URL, err)
 	}
 }
 
