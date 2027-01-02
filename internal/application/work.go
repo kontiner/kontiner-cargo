@@ -172,7 +172,9 @@ func (h handler) delete(ctx context.Context, op operation.Operation) (operation.
 		if _, err := tx.Exec(ctx, "DELETE FROM deployments WHERE box = $1", box); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM applications WHERE box = $1", box)
+		_, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM applications WHERE box = $1 RETURNING box, tenant, project, environment, name, volume_gib)
+			INSERT INTO left_volumes (volume, tenant, project, environment, database, application)
+			SELECT box, tenant, project, environment, name, true FROM gone WHERE volume_gib > 0`, box)
 		return err
 	})
 }

@@ -116,6 +116,10 @@ type Application struct {
 	Settings
 	// AutomaticDeploys is false after a rollback, until it is turned on.
 	AutomaticDeploys bool `json:"automaticDeploys"`
+	// Template is the ID of what it was installed from, and VolumeGiB the size of
+	// its volume. Both are missing for images of the customer.
+	Template  string `json:"template,omitempty"`
+	VolumeGiB int    `json:"volumeGiB,omitempty"`
 	// Deleting is true until its Box is gone.
 	Deleting  bool      `json:"deleting,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -145,7 +149,7 @@ type Deployment struct {
 }
 
 const (
-	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), " + callerNames + ", " + callerBoxes
+	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), template, volume_gib, " + callerNames + ", " + callerBoxes
 	callerNames = `ARRAY(SELECT c.name FROM application_callers x JOIN applications c ON c.box = x.caller
 		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
 	callerBoxes = `ARRAY(SELECT c.box FROM application_callers x JOIN applications c ON c.box = x.caller
@@ -159,7 +163,7 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public, &a.Stopped,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Callers, &a.callers)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Template, &a.VolumeGiB, &a.Callers, &a.callers)
 	a.setURL()
 	a.InternalURL = a.internalURL()
 	return a, err
@@ -199,18 +203,21 @@ func newBox(tenant, name string) string {
 
 // Create makes an application, if the quota has room for it. It runs nothing
 // until it is deployed. db must be a transaction.
-func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Environment, name string, s Settings) (Application, error) {
+func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Environment, name string, s Settings, from Install) (Application, error) {
 	if !e.valid() {
 		return Application{}, store.ErrNotFound
+	}
+	if err := from.prepare(&s); err != nil {
+		return Application{}, err
 	}
 	if err := errors.Join(input.Name(name), s.check()); err != nil {
 		return Application{}, err
 	}
 	box := newBox(e.Tenant, name)
 	a, err := one(ctx, db, `INSERT INTO applications
-			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+columns,
-		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped)
+			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, template, volume_gib)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+columns,
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, from.Template, from.VolumeGiB)
 	if err != nil {
 		return a, store.Inserted(err)
 	}
@@ -222,7 +229,7 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 			return a, err
 		}
 	}
-	if err := fits(ctx, db, cluster, e.Tenant, box, s.need()); err != nil || !a.Public {
+	if err := fits(ctx, db, cluster, e.Tenant, box, a.need()); err != nil || !a.Public {
 		return a, err
 	}
 	return giveSubdomain(ctx, db, e, a)
@@ -276,6 +283,16 @@ func forChange(ctx context.Context, tx pgx.Tx, e Environment, name string) (Appl
 	return a, err
 }
 
+// LockForBuilds is Lock for an application that is to run images of a
+// repository. One from a template cannot.
+func LockForBuilds(ctx context.Context, tx pgx.Tx, e Environment, name string) (box string, err error) {
+	a, err := forChange(ctx, tx, e, name)
+	if err != nil {
+		return "", err
+	}
+	return a.box, a.canBuild()
+}
+
 // Lock keeps others from changing an application until the end of the
 // transaction, and returns the name of its Box.
 func Lock(ctx context.Context, tx pgx.Tx, e Environment, name string) (box string, err error) {
@@ -297,8 +314,13 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 	if err := s.check(); err != nil {
 		return a, err
 	}
-	if s.need() != a.need() {
-		if err := fits(ctx, tx, cluster, e.Tenant, a.box, s.need()); err != nil {
+	if t, ok := findApplicationTemplate(a.Template); ok {
+		if err := t.fits(s); err != nil {
+			return a, err
+		}
+	}
+	if next := withVolume(s, a.VolumeGiB); next != a.need() {
+		if err := fits(ctx, tx, cluster, e.Tenant, a.box, next); err != nil {
 			return a, err
 		}
 	}
@@ -326,15 +348,23 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 var imageRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.\-]*(:[0-9]+)?/[a-z0-9._/\-]+(:[A-Za-z0-9._\-]{1,128})?@sha256:[a-f0-9]{64}$`)
 
 // Deploy starts a deployment of an image, or of the image of the last
-// deployment if image is empty, such as to use new settings.
+// deployment if image is empty, such as to use new settings. The first one of an
+// application from a template uses the image of that.
 func Deploy(ctx context.Context, tx pgx.Tx, e Environment, name, image string) (Deployment, error) {
 	a, err := forChange(ctx, tx, e, name)
 	if err != nil {
 		return Deployment{}, err
 	}
-	if image == "" {
+	if image != "" {
+		if err := a.canBuild(); err != nil {
+			return Deployment{}, err
+		}
+	} else {
 		if image, err = lastImage(ctx, tx, a); err != nil {
 			return Deployment{}, err
+		}
+		if t, ok := findApplicationTemplate(a.Template); ok && image == "" {
+			image = t.image
 		}
 		if image == "" {
 			return Deployment{}, input.Error("image is missing: there is no earlier deployment to take it from")

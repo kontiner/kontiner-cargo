@@ -85,11 +85,12 @@ func (s *Server) createApplication(r *http.Request, _ auth.Key, tx pgx.Tx) (resu
 	in := struct {
 		Name string `json:"name"`
 		application.Settings
+		application.Install
 	}{Settings: application.Defaults}
 	if err := readJSON(r, &in); err != nil {
 		return result{}, err
 	}
-	a, err := application.Create(r.Context(), tx, s.cluster, environmentOf(r), in.Name, in.Settings)
+	a, err := application.Create(r.Context(), tx, s.cluster, environmentOf(r), in.Name, in.Settings, in.Install)
 	return result{status: http.StatusCreated, body: a, target: targetOf(r, a.Name)}, err
 }
 

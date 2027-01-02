@@ -1301,6 +1301,31 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/application-templates:
+    get:
+      operationId: listApplicationTemplates
+      tags: [Applications]
+      summary: List what can be installed as an application
+      description: |
+        Programs that run as an application of their own, with a volume for their data. Give the `id` as the `template` of a new
+        application, and deploy that with an empty body.
+      x-roles: [platform, owner, developer, viewer]
+      responses:
+        "200":
+          description: The templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApplicationTemplate"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/databases:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -2151,9 +2176,12 @@ components:
           type: string
         database:
           type: string
+        application:
+          type: string
+          description: Instead of `database`, for an application from a template
         deleted:
           type: boolean
-          description: The database is deleted, but its data is still there and counts
+          description: The database or application is deleted, but its data is still there and counts
         sizeMiB:
           type: integer
           description: The most that it can hold, or 0 if there is no limit
@@ -2234,6 +2262,16 @@ components:
       properties:
         name:
           $ref: "#/components/schemas/Name"
+        template:
+          type: string
+          description: |
+            Install a program, as the `id` of one in `GET /v1/application-templates`. It decides the image, `port`, and
+            `healthPath`, and `replicas` must be 1. It cannot be changed, and the application cannot have a repository.
+        volumeGiB:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: The size of the volume for the data, only with a `template`. Without one it is 5.
         port:
           type: integer
           minimum: 1024
@@ -2355,6 +2393,12 @@ components:
           description: |
             Where its `callers` reach it inside the cluster, from the next deployment on. Give it to them in a variable. It has the
             `port`, so it changes with that. Missing without callers.
+        template:
+          type: string
+          description: What it was installed from. Missing for images of the customer.
+        volumeGiB:
+          type: integer
+          description: The size of its volume. Missing without one.
         port:
           type: integer
           minimum: 1024
@@ -2640,6 +2684,24 @@ components:
         secret:
           type: boolean
           description: Whether the value holds the password
+    ApplicationTemplate:
+      type: object
+      required: [id, name, description, version, minMemoryMiB]
+      properties:
+        id:
+          type: string
+          example: uptime-kuma
+        name:
+          type: string
+          example: Uptime Kuma
+        description:
+          type: string
+        version:
+          type: string
+          description: The version of a new application. Existing ones keep theirs.
+        minMemoryMiB:
+          type: integer
+          description: The least memory that it runs with
     Template:
       type: object
       required: [id, name, description, version, variable, minMemoryMiB]
