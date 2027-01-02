@@ -72,6 +72,11 @@ type service struct {
 	ShareWith  []string `yaml:"shareWith,omitempty"`
 }
 
+type boxSpec struct {
+	NetworkGroup string        `yaml:"networkGroup"`
+	Members      []sizedMember `yaml:"members"`
+}
+
 type ingress struct {
 	Host    string `yaml:"host"`
 	Path    string `yaml:"path"`
@@ -100,7 +105,7 @@ const web = "web"
 //
 // Variables are in the manifest and not in a Config, because a Config has only
 // its newest contents: a rollout that fails would not go back to the old ones.
-func manifest(a Application, image string, vars []Variable) (string, error) {
+func manifest(e Environment, a Application, image string, vars []Variable) (string, error) {
 	w := workload{Image: image, Replicas: a.Replicas, Readiness: probe{a.HealthPath, a.Port},
 		Env: []variable{{"PORT", strconv.Itoa(a.Port)}}}
 	if a.Stopped {
@@ -151,9 +156,9 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 		public = append(public, document{version, "Ingress", metadata{ownCertificate}, ingress{Host: a.CustomDomain, Path: "/", Service: web, TLSRef: ownCertificate}})
 	}
 	return encode(append([]document{
-		{version, "Box", metadata{a.box}, map[string][]sizedMember{"members": members}},
+		{version, "Box", metadata{a.box}, boxSpec{e.networkGroup(), members}},
 		{version, "Workload", metadata{web}, w},
-		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port, ShareWith: a.callers}},
+		{version, "Service", metadata{web}, service{Workload: web, Protocol: "http", Port: 80, TargetPort: a.Port}},
 	}, public...)...)
 }
 

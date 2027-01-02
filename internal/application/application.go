@@ -71,13 +71,10 @@ type Settings struct {
 	// Stopped runs no replicas, also after a push. The rest stays, so that it
 	// can go on.
 	Stopped bool `json:"stopped"`
-	// Callers are the applications of the same environment that may call it
-	// inside the cluster, by name.
-	Callers []string `json:"callers"`
 }
 
 // Defaults are the settings of an application that sets none.
-var Defaults = Settings{Port: 8080, HealthPath: "/", Replicas: 1, CPUMillis: 500, MemoryMiB: 512, StorageMiB: 1024, Callers: []string{}}
+var Defaults = Settings{Port: 8080, HealthPath: "/", Replicas: 1, CPUMillis: 500, MemoryMiB: 512, StorageMiB: 1024}
 
 var pathRE = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,199}$`)
 
@@ -121,11 +118,7 @@ func (s Settings) check() error {
 	if !pathRE.MatchString(s.HealthPath) {
 		path = input.Error("healthPath must be a path such as /healthz, with at most 200 characters")
 	}
-	var callers error
-	if s.Callers == nil { // null must not take away all of them
-		callers = input.Error("callers must be a list of names, or [] for none")
-	}
-	return errors.Join(callers,
+	return errors.Join(
 		// Containers have no capabilities, so they cannot use lower ports.
 		between("port", s.Port, 1024, 65535), path,
 		between("replicas", s.Replicas, 1, 10),
@@ -144,7 +137,7 @@ type Application struct {
 	// works besides URL, from the next deployment on, while the application is
 	// public.
 	CustomDomain string `json:"customDomain,omitempty"`
-	// InternalURL is for the callers, and empty without any.
+	// InternalURL is for the other applications of the environment.
 	InternalURL string `json:"internalUrl,omitempty"`
 	Settings
 	// AutomaticDeploys is false after a rollback, until it is turned on.
@@ -163,7 +156,6 @@ type Application struct {
 	privateImage bool
 	subdomain    string
 	domain       string
-	callers      []string // the Boxes of Callers
 }
 
 // Deployment is one version of an application.
@@ -181,12 +173,8 @@ type Deployment struct {
 }
 
 const (
-	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), template, volume_gib, volume_path, " + callerNames + ", " + callerBoxes
-	callerNames = `ARRAY(SELECT c.name FROM application_callers x JOIN applications c ON c.box = x.caller
-		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
-	callerBoxes = `ARRAY(SELECT c.box FROM application_callers x JOIN applications c ON c.box = x.caller
-		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
-	where = " WHERE tenant = $1 AND project = $2 AND environment = $3"
+	columns = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), template, volume_gib, volume_path"
+	where   = " WHERE tenant = $1 AND project = $2 AND environment = $3"
 
 	deployments = `SELECT d.id, d.image, o.state, o.reason, d.operation, d.rollback_to, d.created_at, o.finished_at
 		FROM deployments d JOIN operations o ON o.id = d.operation WHERE d.box = $1`
@@ -195,7 +183,7 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public, &a.Stopped,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Template, &a.VolumeGiB, &a.VolumePath, &a.Callers, &a.callers)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Template, &a.VolumeGiB, &a.VolumePath)
 	a.setURL()
 	a.InternalURL = a.internalURL()
 	return a, err
@@ -252,14 +240,6 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, template, s.VolumeGiB, s.VolumePath)
 	if err != nil {
 		return a, store.Inserted(err)
-	}
-	if len(s.Callers) > 0 {
-		if err := setCallers(ctx, db, e, name, box, s.Callers); err != nil {
-			return a, err
-		}
-		if a, err = find(ctx, db, e, name, ""); err != nil {
-			return a, err
-		}
 	}
 	if err := fits(ctx, db, cluster, e.Tenant, box, a.need()); err != nil || !a.Public {
 		return a, err
@@ -339,7 +319,6 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		return a, err
 	}
 	s := a.Settings
-	s.Callers = slices.Clone(s.Callers) // JSON would be read into the same memory
 	if err := change(&s); err != nil {
 		return a, err
 	}
@@ -358,11 +337,6 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 	}
 	if next := s.need(); next != a.need() {
 		if err := fits(ctx, tx, cluster, e.Tenant, a.box, next); err != nil {
-			return a, err
-		}
-	}
-	if !slices.Equal(s.Callers, a.Callers) {
-		if err := setCallers(ctx, tx, e, name, a.box, s.Callers); err != nil {
 			return a, err
 		}
 	}
@@ -445,7 +419,7 @@ func deploy(ctx context.Context, tx pgx.Tx, e Environment, a Application, image,
 		return Deployment{}, err
 	}
 	vars = slices.DeleteFunc(vars, func(v Variable) bool { return v.pending })
-	manifest, err := manifest(a, image, vars)
+	manifest, err := manifest(e, a, image, vars)
 	if err != nil {
 		return Deployment{}, err
 	}

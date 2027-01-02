@@ -2319,14 +2319,6 @@ components:
           type: boolean
           default: false
           description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
-        callers:
-          type: array
-          maxItems: 50
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/Name"
-          default: []
-          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
     Settings:
       type: object
       additionalProperties: false
@@ -2381,16 +2373,9 @@ components:
         stopped:
           type: boolean
           description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
-        callers:
-          type: array
-          maxItems: 50
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/Name"
-          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
     Application:
       type: object
-      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, stopped, callers, automaticDeploys, createdAt]
+      required: [name, port, healthPath, replicas, cpuMillis, memoryMiB, storageMiB, public, stopped, internalUrl, automaticDeploys, createdAt]
       properties:
         name:
           $ref: "#/components/schemas/Name"
@@ -2410,8 +2395,8 @@ components:
           type: string
           format: uri
           description: |
-            Where its `callers` reach it inside the cluster, from the next deployment on. Give it to them in a variable. It has the
-            `port`, so it changes with that. Missing without callers.
+            Where the other applications of the same environment reach it inside the cluster, also if it is not `public`. It works
+            from its first deployment on. It has the `port`, so it changes with that.
         template:
           type: string
           description: What it was installed from. Missing for images of the customer.
@@ -2456,13 +2441,6 @@ components:
         stopped:
           type: boolean
           description: Whether it runs no instances, also after a push. Its address, variables, and deployments stay. A change is used from the next deployment on.
-        callers:
-          type: array
-          maxItems: 50
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/Name"
-          description: The applications of the same environment that may call it at its `internalUrl`, also if it is not public. A change is used from the next deployment on.
         automaticDeploys:
           type: boolean
           description: Whether a push to GitHub deploys. A rollback turns it off.

@@ -78,7 +78,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" -d '{"useExisting":true}' localhost:
 
 ### Subdomains
 
-A new application is private: nothing can call it but the [callers](#calls-between-applications) that you name. An owner makes it public with `"public":true`, when it is made or with `PATCH`, and private again with `false`. **That is used from the next deployment on.** To use it at once, deploy without an image. Until then, an old address still works. Applications from before this setting keep the address that they had.
+A new application is private: only the [other applications of its environment](#calls-between-applications) can call it. An owner makes it public with `"public":true`, when it is made or with `PATCH`, and private again with `false`. **That is used from the next deployment on.** To use it at once, deploy without an image. Until then, an old address still works. Applications from before this setting keep the address that they had.
 
 With `KONTINER_CARGO_APPS_DOMAIN=apps.example.com`, the public application `web` of the project `shop` is at an address such as `https://shop-web-k3x7p.apps.example.com`, which the API gives as `url`. It ends with five random letters and digits. In any environment but `production`, the name says which: `shop-web-staging-k3x7p`. An application keeps its name, so an older one can lack its environment or the random part. Everyone can open it, so one that is not for everyone needs a login of its own.
 
@@ -112,14 +112,9 @@ The customer puts the domain on Cloudflare, with a proxied `A` record to the add
 
 ### Calls between applications
 
-A website can call an API that is not public. The owner names it as a caller, and deploys the API:
+The applications and databases of an environment are in one network. Each application has an `internalUrl` where the others reach it, also if it is not public, such as for a website that calls an API. Give it to them in a variable. It is plain HTTP inside the cluster. Other environments, projects, and tenants cannot reach it.
 
-```sh
-curl -X PATCH -H "Authorization: Bearer $KEY" -d '{"callers":["website"]}' localhost:8080/v1/tenants/acme/projects/shop/environments/production/applications/api
-curl -X POST -H "Authorization: Bearer $KEY" -d '{}' localhost:8080/v1/tenants/acme/projects/shop/environments/production/applications/api/deployments
-```
-
-The API then has an `internalUrl`, to give to the website in a variable. It is plain HTTP inside the cluster. Only applications of the same environment can be callers. One that is taken off the list is refused after the next deployment of the API, but a connection that is open can stay until it ends.
+This is a `networkGroup` of Kontiner, which needs v0.1.87 or newer on the master. An application or database from before joins the network when it is deployed again.
 
 Every application must answer its health check over HTTP, also one that only works off a queue.
 

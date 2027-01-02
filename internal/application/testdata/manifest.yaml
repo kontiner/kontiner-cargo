@@ -3,6 +3,7 @@ kind: Box
 metadata:
   name: cargo-shop-abc
 spec:
+  networkGroup: env-903fef0d5516b093
   members:
     - kind: Workload
       name: web

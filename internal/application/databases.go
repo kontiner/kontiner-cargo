@@ -243,7 +243,7 @@ func Credentials(ctx context.Context, db database.DB, key *seal.Key, e Environme
 // startDatabase starts the operation that brings the Box of a database to
 // these settings.
 func startDatabase(ctx context.Context, tx pgx.Tx, e Environment, t Template, name, box, application string, s DatabaseSettings) (id string, err error) {
-	m, err := databaseManifest(t, box, application, s)
+	m, err := databaseManifest(e, t, box, application, s)
 	if err != nil {
 		return "", err
 	}

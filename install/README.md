@@ -6,7 +6,7 @@ This was tried with the real master of Kontiner in tests and with containers on 
 
 ## With kt setup cargo
 
-Needs Kontiner v0.1.84 or newer, and a release of Kontiner Cargo after v0.1.0.
+Needs Kontiner v0.1.87 or newer, and a release of Kontiner Cargo after v0.1.0.
 
 1. Make a directory with one file for each setting, with its name. The [README](../README.md) lists them. `kt` adds the address and password of the database, the address of Kontiner, and `KONTINER_CARGO_URL`.
 
