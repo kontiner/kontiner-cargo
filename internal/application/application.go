@@ -61,9 +61,11 @@ type Settings struct {
 	CPUMillis  int `json:"cpuMillis"`
 	MemoryMiB  int `json:"memoryMiB"`
 	StorageMiB int `json:"storageMiB"`
-	// VolumeGiB is the size of the volume of an application from a template. It
-	// can only grow. Images of the customer have none.
+	// VolumeGiB is the size of the volume, or 0 without one. It can only grow.
+	// What is in it stays, also when the application is deleted.
 	VolumeGiB int `json:"volumeGiB,omitempty"`
+	// VolumePath is the directory of the volume. A template decides its own.
+	VolumePath string `json:"volumePath,omitempty"`
 	// Public gives the application a hostname that everyone can open.
 	Public bool `json:"public"`
 	// Stopped runs no replicas, also after a push. The rest stays, so that it
@@ -84,6 +86,34 @@ func between(name string, n, least, most int) error {
 		return input.Error(fmt.Sprintf("%s must be from %d to %d", name, least, most))
 	}
 	return nil
+}
+
+var volumePathRE = regexp.MustCompile(`^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$`)
+
+// systemDirectories cannot be the volume, or have it: a program does not start
+// without what the image has there.
+var systemDirectories = []string{"bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "proc", "run", "sbin", "sys", "usr"}
+
+// checkVolume is for an application with images of the customer.
+func (s Settings) checkVolume() error {
+	if s.VolumeGiB == 0 && s.VolumePath == "" {
+		return nil
+	}
+	if s.VolumeGiB == 0 || s.VolumePath == "" {
+		return input.Error("volumeGiB and volumePath go together")
+	}
+	if len(s.VolumePath) > 200 || !volumePathRE.MatchString(s.VolumePath) {
+		return input.Error("volumePath must be a directory such as /app/data, with at most 200 characters")
+	}
+	// Many images have the program in /usr/src, or its pages in /usr/share.
+	top, rest, _ := strings.Cut(s.VolumePath[1:], "/")
+	if slices.Contains(systemDirectories, top) && (top != "usr" || !strings.HasPrefix(rest, "src/") && !strings.HasPrefix(rest, "share/")) {
+		return input.Error("volumePath cannot be in /" + top + ", which the image needs")
+	}
+	if s.Replicas != 1 {
+		return input.Error("replicas must be 1 with a volume")
+	}
+	return between("volumeGiB", s.VolumeGiB, 1, 1000)
 }
 
 func (s Settings) check() error {
@@ -151,7 +181,7 @@ type Deployment struct {
 }
 
 const (
-	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), template, volume_gib, " + callerNames + ", " + callerBoxes
+	columns     = "name, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, automatic_deploys, deleting, created_at, box, private_image, coalesce(subdomain, ''), coalesce((SELECT domain FROM apps_domain), ''), coalesce(custom_domain, ''), template, volume_gib, volume_path, " + callerNames + ", " + callerBoxes
 	callerNames = `ARRAY(SELECT c.name FROM application_callers x JOIN applications c ON c.box = x.caller
 		WHERE x.application = applications.box AND NOT c.deleting ORDER BY c.name COLLATE "C")`
 	callerBoxes = `ARRAY(SELECT c.box FROM application_callers x JOIN applications c ON c.box = x.caller
@@ -165,7 +195,7 @@ const (
 func scan(row pgx.CollectableRow) (Application, error) {
 	var a Application
 	err := row.Scan(&a.Name, &a.Port, &a.HealthPath, &a.Replicas, &a.CPUMillis, &a.MemoryMiB, &a.StorageMiB, &a.Public, &a.Stopped,
-		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Template, &a.VolumeGiB, &a.Callers, &a.callers)
+		&a.AutomaticDeploys, &a.Deleting, &a.CreatedAt, &a.box, &a.privateImage, &a.subdomain, &a.domain, &a.CustomDomain, &a.Template, &a.VolumeGiB, &a.VolumePath, &a.Callers, &a.callers)
 	a.setURL()
 	a.InternalURL = a.internalURL()
 	return a, err
@@ -217,9 +247,9 @@ func Create(ctx context.Context, db database.DB, cluster *link.Cluster, e Enviro
 	}
 	box := newBox(e.Tenant, name)
 	a, err := one(ctx, db, `INSERT INTO applications
-			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, template, volume_gib)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+columns,
-		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, template, s.VolumeGiB)
+			(tenant, project, environment, name, box, port, health_path, replicas, cpu_millis, memory_mib, storage_mib, public, stopped, template, volume_gib, volume_path)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING `+columns,
+		e.Tenant, e.Project, e.Name, name, box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, template, s.VolumeGiB, s.VolumePath)
 	if err != nil {
 		return a, store.Inserted(err)
 	}
@@ -320,11 +350,11 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		if err := t.fits(s); err != nil {
 			return a, err
 		}
-		if s.VolumeGiB < a.VolumeGiB {
-			return a, input.Error(fmt.Sprintf("volumeGiB can only grow, and it is %d", a.VolumeGiB))
-		}
-	} else if s.VolumeGiB != 0 {
-		return a, errNoVolume
+	} else if err := s.checkVolume(); err != nil {
+		return a, err
+	}
+	if s.VolumeGiB < a.VolumeGiB {
+		return a, input.Error(fmt.Sprintf("volumeGiB can only grow, and it is %d", a.VolumeGiB))
 	}
 	if next := s.need(); next != a.need() {
 		if err := fits(ctx, tx, cluster, e.Tenant, a.box, next); err != nil {
@@ -337,8 +367,8 @@ func Update(ctx context.Context, tx pgx.Tx, cluster *link.Cluster, e Environment
 		}
 	}
 	a, err = one(ctx, tx, `UPDATE applications SET port = $2, health_path = $3, replicas = $4, cpu_millis = $5,
-			memory_mib = $6, storage_mib = $7, public = $8, stopped = $9, volume_gib = $10 WHERE box = $1 RETURNING `+columns,
-		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, s.VolumeGiB)
+			memory_mib = $6, storage_mib = $7, public = $8, stopped = $9, volume_gib = $10, volume_path = $11 WHERE box = $1 RETURNING `+columns,
+		a.box, s.Port, s.HealthPath, s.Replicas, s.CPUMillis, s.MemoryMiB, s.StorageMiB, s.Public, s.Stopped, s.VolumeGiB, s.VolumePath)
 	if err != nil {
 		return a, err
 	}
