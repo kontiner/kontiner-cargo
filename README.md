@@ -37,6 +37,8 @@ To run it in a cluster, see [install](install/README.md).
 
 ### API
 
+**To connect a website, start with [INTEGRATION.md](INTEGRATION.md).**
+
 [`openapi.yaml`](internal/server/openapi.yaml) describes the API. The program serves it at `/openapi.yaml`, without a key. The tests fail when a route is not in it, or when an answer differs from it.
 
 [`postman.json`](postman.json) is a collection for [Postman](https://www.postman.com) with every request. Import it, and set the variables `baseUrl` and `key`, such as to a platform key. Other variables have the names of the tenant, project, and so on, and some requests save an ID for later ones.
