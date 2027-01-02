@@ -824,6 +824,49 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/custom-domain:
+    parameters:
+      - $ref: "#/components/parameters/tenant"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/environment"
+      - $ref: "#/components/parameters/application"
+    put:
+      operationId: setCustomDomain
+      tags: [Applications]
+      summary: Set a domain of the customer, or remove it
+      description: |
+        The application answers at it from the next deployment on, besides its `url`. To use it at once, deploy without an image.
+        Point the domain at the entrance through a proxy that has a certificate for visitors, such as Cloudflare with the
+        encryption mode Full: the entrance itself has a self-signed one. Nothing checks who owns the domain. One that another
+        application has is refused with `already_exists`.
+      x-roles: [platform, owner]
+      parameters:
+        - $ref: "#/components/parameters/user"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              additionalProperties: false
+              properties:
+                domain:
+                  type: string
+                  maxLength: 253
+                  example: shop.example.org
+                  description: A hostname in lowercase, or empty for none
+      responses:
+        "200":
+          description: The application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        default:
+          $ref: "#/components/responses/Error"
+
   /v1/tenants/{tenant}/projects/{project}/environments/{environment}/applications/{application}/repository:
     parameters:
       - $ref: "#/components/parameters/tenant"
@@ -2243,6 +2286,9 @@ components:
             on. The name is `PROJECT-APPLICATION` in the environment `production`, and `PROJECT-APPLICATION-ENVIRONMENT` in others,
             with a random part if that is taken or too long. It changes only with `PUT …/subdomain`, and stays with the tenant when the
             application is deleted. Missing if the application is not `public`, or the operator set no domain.
+        customDomain:
+          type: string
+          description: A hostname of the customer that it also answers at, from the next deployment on, while it is `public`. Missing without one.
         internalUrl:
           type: string
           format: uri

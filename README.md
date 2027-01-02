@@ -97,6 +97,14 @@ An owner can pick another name with `PUT …/applications/web/subdomain` and `{"
 
 A subdomain stays with its application while that is private, and with its tenant when the application is deleted, so that no other customer gets its visitors.
 
+### Domains of customers
+
+An owner can add a domain of their own with `PUT …/applications/web/custom-domain` and `{"domain":"shop.example.org"}`, and remove it with `""`. Each application has at most one, besides its subdomain. It is used from the next deployment on.
+
+The customer puts the domain on Cloudflare, with a proxied `A` record to the address of the entrance and the encryption mode **Full**. Cloudflare shows visitors its certificate, and the entrance has a self-signed one that Kontiner makes and renews. With **Flexible** the browser is redirected forever, and **Full (strict)** refuses that certificate.
+
+**Nothing checks who owns a domain.** The first application that asks has it, so a customer can take the name of somebody else before they do. It gets visitors only if that domain points at the entrance. Customers should remove the DNS record before they remove the domain here.
+
 ### Calls between applications
 
 A website can call an API that is not public. The owner names it as a caller, and deploys the API:

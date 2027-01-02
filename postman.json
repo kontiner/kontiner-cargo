@@ -1120,6 +1120,56 @@
           }
         },
         {
+          "name": "Set a domain of the customer, or remove it",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Kontiner-Cargo-User",
+                "value": "",
+                "description": "The user of your website for whom you make the request, for the activity log. It is not verified. UTF-8.",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\"domain\": \"shop.example.org\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/tenants/{{tenant}}/projects/{{project}}/environments/{{environment}}/applications/{{application}}/custom-domain",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "tenants",
+                "{{tenant}}",
+                "projects",
+                "{{project}}",
+                "environments",
+                "{{environment}}",
+                "applications",
+                "{{application}}",
+                "custom-domain"
+              ]
+            },
+            "description": "The application answers at it from the next deployment on, besides its `url`. To use it at once, deploy without an image.\nPoint the domain at the entrance through a proxy that has a certificate for visitors, such as Cloudflare with the\nencryption mode Full: the entrance itself has a self-signed one. Nothing checks who owns the domain. One that another\napplication has is refused with `already_exists`.\n\n\nRoles: platform, owner"
+          }
+        },
+        {
           "name": "Get the repository that an application is built from",
           "request": {
             "method": "GET",

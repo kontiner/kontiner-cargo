@@ -80,6 +80,12 @@ type ingress struct {
 // entrance has the key.
 const wildcard = "platform-wildcard"
 
+// ownCertificate is the Secret with the certificate of a custom domain. Nobody
+// makes it, so Kontiner fills it with a self-signed one, and renews that. It is
+// enough behind a proxy of the customer, such as Cloudflare, that shows visitors
+// its own.
+const ownCertificate = "custom-domain"
+
 // PullSecret is the Secret in the Box of an application that has the account to
 // pull its images. Its values are replaced now and then.
 const PullSecret = "image-pull"
@@ -110,6 +116,10 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 	if host := a.host(); host != "" {
 		members = append(members, member{"Ingress", web})
 		public = []document{{version, "Ingress", metadata{web}, ingress{Host: host, Path: "/", Service: web, TLSRef: wildcard}}}
+	}
+	if a.Public && a.CustomDomain != "" {
+		members = append(members, member{"Ingress", ownCertificate})
+		public = append(public, document{version, "Ingress", metadata{ownCertificate}, ingress{Host: a.CustomDomain, Path: "/", Service: web, TLSRef: ownCertificate}})
 	}
 	return encode(append([]document{
 		{version, "Box", metadata{a.box}, map[string][]member{"members": members}},

@@ -36,6 +36,7 @@ func (s *Server) applicationRoutes() {
 	s.change("PUT "+one+"/automatic-deploys", auth.Deploy, "application.automatic-deploys", setAutomaticDeploys)
 
 	s.change("PUT "+one+"/subdomain", auth.SetLimits, "application.subdomain", changeSubdomain)
+	s.change("PUT "+one+"/custom-domain", auth.SetLimits, "application.custom-domain", setCustomDomain)
 
 	// The values of variables are for those who may change them.
 	s.handle("GET "+one+"/variables", auth.EditVariables, s.listVariables)
@@ -264,6 +265,21 @@ func changeSubdomain(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
 	}
 	name := r.PathValue("application")
 	a, err := application.ChangeSubdomain(r.Context(), tx, environmentOf(r), name, in.Subdomain)
+	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
+}
+
+func setCustomDomain(r *http.Request, _ auth.Key, tx pgx.Tx) (result, error) {
+	var in struct {
+		Domain *string `json:"domain"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return result{}, err
+	}
+	if in.Domain == nil { // a typo must not remove it
+		return result{}, input.Error(`domain is missing: give "" for none`)
+	}
+	name := r.PathValue("application")
+	a, err := application.SetCustomDomain(r.Context(), tx, environmentOf(r), name, *in.Domain)
 	return result{status: http.StatusOK, body: a, target: targetOf(r, name)}, err
 }
 
