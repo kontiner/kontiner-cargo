@@ -122,19 +122,23 @@ func manifest(a Application, image string, vars []Variable) (string, error) {
 	}
 	w.Resources = limits(a.CPUMillis, a.MemoryMiB, a.StorageMiB)
 	members := []sizedMember{{member{"Workload", web}, ""}, {member{"Service", web}, ""}}
+	path := a.VolumePath
 	if a.Template != "" {
 		t, ok := findApplicationTemplate(a.Template)
 		if !ok {
 			return "", fmt.Errorf("no application template %q", a.Template)
 		}
 		w.User = t.user
-		w.Volumes = []mount{{Name: a.box, MountPath: t.data}}
+		path = t.data
 		for _, v := range t.env {
 			// One of the customer goes first.
 			if !slices.ContainsFunc(vars, func(x Variable) bool { return x.Name == v.Name }) {
 				w.Env = append(w.Env, v)
 			}
 		}
+	}
+	if a.VolumeGiB > 0 {
+		w.Volumes = []mount{{Name: a.box, MountPath: path}}
 		members = append(members, sizedMember{member{"Volume", a.box}, fmt.Sprintf("%dGi", a.VolumeGiB)})
 	}
 	var public []document

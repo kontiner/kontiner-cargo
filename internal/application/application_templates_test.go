@@ -107,7 +107,7 @@ func TestInstallApplication(t *testing.T) {
 	}
 	for _, change := range []func(*Settings){
 		func(s *Settings) { s.Replicas = 2 }, func(s *Settings) { s.Port = 8080 }, func(s *Settings) { s.HealthPath = "/x" }, func(s *Settings) { s.MemoryMiB = 128 },
-		func(s *Settings) { s.VolumeGiB = 2 }, func(s *Settings) { s.VolumeGiB = 1001 },
+		func(s *Settings) { s.VolumePath = "/data" }, func(s *Settings) { s.VolumeGiB = 2 }, func(s *Settings) { s.VolumeGiB = 1001 },
 	} {
 		if err := update(change); !errors.As(err, new(input.Error)) {
 			t.Errorf("got %v", err)
@@ -120,8 +120,8 @@ func TestInstallApplication(t *testing.T) {
 		t.Errorf("%+v, %v", a, err)
 	}
 	f.do(func(tx pgx.Tx) error {
-		if _, err := Update(ctx, tx, f.all, f.env, "web", func(s *Settings) error { s.VolumeGiB = 5; return nil }); !errors.Is(err, errNoVolume) {
-			t.Errorf("a volume for an image of the customer: %v", err)
+		if _, err := Update(ctx, tx, f.all, f.env, "web", func(s *Settings) error { s.VolumeGiB = 5; return nil }); !errors.As(err, new(input.Error)) {
+			t.Errorf("a volume without a path: %v", err)
 		}
 		return nil
 	})

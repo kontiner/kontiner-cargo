@@ -49,16 +49,11 @@ func findApplicationTemplate(id string) (ApplicationTemplate, bool) {
 	return applicationTemplates[i], true
 }
 
-const errNoVolume = input.Error("volumeGiB is only for an application from a template")
-
 // prepare sets what the template of a new application decides. Without one, it
 // runs images of the customer.
 func prepare(template string, s *Settings) error {
 	if template == "" {
-		if s.VolumeGiB != 0 {
-			return errNoVolume
-		}
-		return nil
+		return s.checkVolume()
 	}
 	t, ok := findApplicationTemplate(template)
 	if !ok {
@@ -78,6 +73,8 @@ func (t ApplicationTemplate) fits(s Settings) error {
 		return input.Error("replicas must be 1, because " + t.Name + " has a volume")
 	case s.Port != t.port || s.HealthPath != t.path:
 		return input.Error("port and healthPath of " + t.Name + " cannot be changed")
+	case s.VolumePath != "":
+		return input.Error("volumePath of " + t.Name + " cannot be set")
 	case s.MemoryMiB < t.MinMemoryMiB:
 		return input.Error(fmt.Sprintf("memoryMiB must be at least %d for %s", t.MinMemoryMiB, t.Name))
 	}

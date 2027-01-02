@@ -2271,7 +2271,11 @@ components:
           type: integer
           minimum: 1
           maximum: 1000
-          description: The size of the volume for the data, only with a `template`. Without one it is 5.
+          description: The size of a volume for files that stay. With a `template` it is 5 unless you set it. Otherwise it needs `volumePath`, and without both there is no volume.
+        volumePath:
+          type: string
+          maxLength: 200
+          description: The directory of the volume, such as `/app/data`. A `template` decides its own.
         port:
           type: integer
           minimum: 1024
@@ -2360,7 +2364,17 @@ components:
           type: integer
           minimum: 1
           maximum: 1000
-          description: The size of the volume of an application from a template. It can only grow. A change is used from the next deployment on.
+          description: |
+            The size of the volume. It can only grow, and once there is one, it stays. A change is used from the next
+            deployment on. An application with a volume must have 1 replica, and is stopped for a moment in each
+            deployment, because only one instance can use the volume.
+        volumePath:
+          type: string
+          maxLength: 200
+          description: |
+            The directory of the volume, such as `/app/data`. It hides what the image has there. A new volume gets the
+            owner of that directory in the image, so make it there if the program does not run as root. It cannot be
+            set for an application from a template.
         public:
           type: boolean
           description: Whether it has an address on the internet, which everyone can open. A change is used from the next deployment on, so until then an old address still works.
@@ -2404,6 +2418,9 @@ components:
         volumeGiB:
           type: integer
           description: The size of its volume. Missing without one.
+        volumePath:
+          type: string
+          description: The directory of the volume. Missing without one, and for an application from a template.
         port:
           type: integer
           minimum: 1024
