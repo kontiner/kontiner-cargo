@@ -809,7 +809,9 @@ paths:
 
         The registry is for these images only. What a customer pushes there under another name is deleted after 24 hours, unless an application uses it. Tell the customer.
 
-        If the application had another repository or branch, the workflow there is deleted. Send this again to write the newest workflow.
+        If the rules of the branch do not let the App commit, a pull request with the workflow is opened instead. Its address is in `pullRequest`: send the customer there. The first build starts when it is merged.
+
+        If the application had another repository or branch, the workflow there is deleted, and its pull request is closed. Send this again to write the newest workflow.
       x-roles: [platform, owner]
       parameters:
         - $ref: "#/components/parameters/user"
@@ -2648,6 +2650,14 @@ components:
         connectedAt:
           type: string
           format: date-time
+        pullRequest:
+          type: string
+          format: uri
+          description: The pull request with the workflow, which the customer must merge before this takes effect. Only if the rules of the branch did not let it be committed, and until it is merged
+          example: https://github.com/siti/shop/pull/1
+        pullRequestDeclined:
+          type: boolean
+          description: The pull request was closed without being merged. Connect the repository again to open another
     WebhookEvent:
       type: object
       description: What the website is sent. New types can be added, so answer `2xx` to one that you do not know.

@@ -139,7 +139,7 @@ func status(err error) int {
 	return 0
 }
 
-// call sends a request and reads the answer into out. An error is always
+// call sends a request and reads the answer into out, if that is not nil. An error is always
 // ErrUnavailable, and does not hold the token.
 func (a *App) call(ctx context.Context, method, address, token string, in, out any) error {
 	var body io.Reader
@@ -176,6 +176,9 @@ func (a *App) call(ctx context.Context, method, address, token string, in, out a
 		var e struct{ Message string }
 		_ = json.Unmarshal(b, &e)
 		return &statusError{res.StatusCode, fmt.Sprintf("%v: %s %s: %d %.200s", ErrUnavailable, method, r.URL.Path, res.StatusCode, e.Message)}
+	}
+	if out == nil {
+		return nil
 	}
 	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, r.URL.Path, err)

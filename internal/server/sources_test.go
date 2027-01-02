@@ -104,7 +104,10 @@ func TestWrongSources(t *testing.T) {
 	refused("a script", `{"installationId":7,"repository":"siti/shop","directory":"\"; id"}`, "directory")
 	refused("no such branch", `{"installationId":7,"repository":"siti/shop","branch":"none"}`, "the branch must exist")
 	a.gh.Protect(true)
-	refused("protected", `{"installationId":7,"repository":"siti/shop","directory":"x"}`, "rules")
+	a.gh.NoPulls(true)
+	refused("protected", `{"installationId":7,"repository":"siti/shop","directory":"x"}`, "can open a pull request instead")
+	a.gh.NoPulls(false)
+	refused("no such branch, with the permission for pull requests", `{"installationId":7,"repository":"siti/shop","branch":"none"}`, "the branch must exist")
 	a.gh.Protect(false)
 	a.gh.ReadOnly(true)
 	refused("no permission", `{"installationId":7,"repository":"siti/shop"}`, "accept all permissions")
@@ -116,6 +119,83 @@ func TestWrongSources(t *testing.T) {
 	}
 	a.gh.Down(true)
 	wantError(t, a.connect("owner", "acme", `{"installationId":7,"repository":"siti/shop"}`), 503, CodeGitHubUnavailable)
+}
+
+func TestProtectedBranchGetsAPullRequest(t *testing.T) {
+	a := newRegistryAPI(t)
+	a.want(200, "owner", "DELETE", sourcePath, "")
+	a.gh.Protect(true)
+	const (
+		body   = `{"installationId":7,"repository":"siti/shop"}`
+		own    = "kontiner-cargo/shop.production.web/main"
+		first  = `"pullRequest":"https://github.com/siti/shop/pull/1"`
+		second = `"pullRequest":"https://github.com/siti/shop/pull/2"`
+	)
+	connect := func(body, want string) {
+		t.Helper()
+		if w := a.connect("owner", "acme", body); w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "Declined") {
+			t.Fatalf("got %d %s, want %s", w.Code, w.Body, want)
+		}
+	}
+	hook := func(body string) {
+		t.Helper()
+		if w := a.hook("pull_request", body, a.gh.Sign(body)); w.Code != 204 {
+			t.Fatalf("got %d %s", w.Code, w.Body)
+		}
+	}
+	waits := func(want string) {
+		t.Helper()
+		if b := a.want(200, "viewer", "GET", sourcePath, ""); !strings.Contains(b, want) || want == "" && strings.Contains(b, "pullRequest") {
+			t.Errorf("got %s, want %q", b, want)
+		}
+	}
+
+	connect(body, first)
+	p := a.gh.Pulls()
+	if len(p) != 1 || p[0].Head != own || p[0].Base != "main" || !strings.Contains(p[0].Body, "Merge this to start the first build") {
+		t.Fatalf("got %+v", p)
+	}
+	if files := a.gh.Files(); len(files) != 1 || !strings.Contains(files["siti/shop@"+own+"/"+workflowPath], `branches: ["main"]`) {
+		t.Errorf("files %v", files)
+	}
+	waits(first)
+	// A change goes to the same pull request.
+	connect(`{"installationId":7,"repository":"siti/shop","directory":"apps/web"}`, first)
+	if f := a.gh.Files()["siti/shop@"+own+"/"+workflowPath]; len(a.gh.Pulls()) != 1 || !strings.Contains(f, `directory: "apps/web"`) {
+		t.Errorf("%d pull requests, file %s", len(a.gh.Pulls()), f)
+	}
+
+	// Declined, and another attempt, on the branch that is left.
+	hook(a.gh.ClosePull(false))
+	waits(first + `,"pullRequestDeclined":true`)
+	connect(body, second)
+	// Events of others change nothing.
+	hook(`{"action":"closed","pull_request":{"html_url":"https://github.com/siti/shop/pull/2","merged":true},"repository":{"id":999}}`)
+	hook(`{"action":"closed","pull_request":{"html_url":"https://github.com/siti/shop/pull/9","merged":true},"repository":{"id":71}}`)
+	hook(`{"action":"synchronize","pull_request":{"html_url":"https://github.com/siti/shop/pull/2","merged":false},"repository":{"id":71}}`)
+	waits(second)
+	if w := a.hook("pull_request", `{}`, a.gh.Sign(`{}`)); w.Code != 400 {
+		t.Errorf("no pull request: got %d", w.Code)
+	}
+	hook(a.gh.ClosePull(true))
+	waits("")
+	if !strings.Contains(a.gh.Files()[workflowFile], `directory: "."`) {
+		t.Errorf("files %v", a.gh.Files())
+	}
+	connect(body, `"branch":"main"`) // is the same already
+	if len(a.gh.Pulls()) != 2 {
+		t.Errorf("got %+v", a.gh.Pulls())
+	}
+
+	// Another branch gets its own, and to disconnect closes it.
+	connect(`{"installationId":7,"repository":"siti/shop","branch":"release/1.0"}`, `/pull/3"`)
+	if p := a.gh.Pulls()[2]; !p.Open || p.Base != "release/1.0" {
+		t.Errorf("got %+v", p)
+	}
+	a.want(200, "owner", "DELETE", sourcePath, "")
+	if p := a.gh.Pulls()[2]; p.Open {
+		t.Error("the pull request is still open")
+	}
 }
 
 func TestDisconnectWithoutGitHub(t *testing.T) {

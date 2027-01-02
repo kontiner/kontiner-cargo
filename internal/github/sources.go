@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed" // for the workflow
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -83,9 +84,14 @@ type Source struct {
 	Directory   string    `json:"directory"`
 	Workflow    string    `json:"workflow"`
 	ConnectedAt time.Time `json:"connectedAt"`
+	// PullRequest is the address of the pull request with the workflow, until
+	// it is merged. It is empty if the workflow could be committed.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// PullRequestDeclined says that it was closed without being merged.
+	PullRequestDeclined bool `json:"pullRequestDeclined,omitempty"`
 }
 
-const sourceColumns = "installation, repository, branch, directory, workflow, connected_at"
+const sourceColumns = "installation, repository, branch, directory, workflow, connected_at, pull_request, pull_request_declined"
 
 // Target is the application that is built. Its names are checked.
 type Target struct{ Box, Tenant, Project, Environment, Application string }
@@ -134,7 +140,9 @@ func Workflow(t Target, cargo, branch, directory string) string {
 		"@@DIRECTORY@@", directory, "@@CARGO@@", cargo).Replace(workflowTemplate)
 }
 
-// Connect writes the workflow to a repository, which starts the first build.
+// Connect writes the workflow to a repository, which starts the first build. If
+// the rules of the branch forbid that, it opens a pull request with it instead,
+// and the first build starts when the customer merges that.
 // Without a branch it is the default one. The application is locked, so that
 // this is not done twice at once.
 func (a *App) Connect(ctx context.Context, tx pgx.Tx, t Target, cargo string, installation int64, repository, branch, directory string) (Source, error) {
@@ -187,13 +195,20 @@ func (a *App) Connect(ctx context.Context, tx pgx.Tx, t Target, cargo string, in
 		return Source{}, err
 	}
 	moved := err == nil && (before.RepositoryID != r.ID || before.Branch != branch)
-	if err := a.write(ctx, token, r.FullName, branch, t.path(), Workflow(t, cargo, branch, directory), "Deploy with Kontiner Cargo"); err != nil {
+	pull := ""
+	content := Workflow(t, cargo, branch, directory)
+	err = a.write(ctx, token, r.FullName, branch, t.path(), content, commitMessage)
+	if no := (refusedError{}); errors.As(err, &no) {
+		pull, err = a.propose(ctx, installation, r, branch, t.path(), content, no)
+	}
+	if err != nil {
 		return Source{}, err
 	}
-	after, err := store.One[Source](ctx, tx, `INSERT INTO sources (box, tenant, installation, repository_id, repository, branch, directory, workflow)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (box) DO UPDATE SET installation = $3, repository_id = $4, repository = $5, branch = $6, directory = $7, workflow = $8, connected_at = now()
-		RETURNING `+sourceColumns, t.Box, t.Tenant, installation, r.ID, r.FullName, branch, directory, t.path())
+	after, err := store.One[Source](ctx, tx, `INSERT INTO sources (box, tenant, installation, repository_id, repository, branch, directory, workflow, pull_request)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (box) DO UPDATE SET installation = $3, repository_id = $4, repository = $5, branch = $6, directory = $7, workflow = $8, connected_at = now(),
+			pull_request = $9, pull_request_declined = false
+		RETURNING `+sourceColumns, t.Box, t.Tenant, installation, r.ID, r.FullName, branch, directory, t.path(), pull)
 	if err != nil || !moved {
 		return after, err
 	}
@@ -236,6 +251,10 @@ func (a *App) forget(ctx context.Context, db database.DB, tenant string, s Sourc
 		return false
 	}
 	token, err := a.writer(ctx, s.InstallationID, repository)
+	if err == nil && s.PullRequest != "" {
+		// This closes the pull request too. If it fails, the customer can do it.
+		_ = a.call(ctx, http.MethodDelete, a.API+"/repos/"+s.Repository+"/git/refs/heads/"+pullBranch(s.Workflow, s.Branch), token, nil, nil)
+	}
 	return err == nil && a.write(ctx, token, s.Repository, s.Branch, s.Workflow, "", "Stop deploying with Kontiner Cargo") == nil
 }
 
@@ -249,8 +268,103 @@ func (a *App) writer(ctx context.Context, installation, repository int64) (strin
 	return token, err
 }
 
+const commitMessage = "Deploy with Kontiner Cargo"
+
+// pullBranch is the branch for the pull request with a workflow. Each branch
+// that an application can be built from has another.
+func pullBranch(workflow, branch string) string {
+	name := strings.TrimSuffix(strings.TrimPrefix(workflow, ".github/workflows/kontiner-cargo."), ".yml")
+	return "kontiner-cargo/" + name + "/" + branch
+}
+
+// propose opens a pull request with the workflow, or renews the one that is
+// open, and returns its address. no is why it could not be committed.
+func (a *App) propose(ctx context.Context, installation int64, r remoteRepository, branch, path, content string, no refusedError) (string, error) {
+	address := a.API + "/repos/" + r.FullName
+	// Only now, so that other branches work without the permission for this.
+	token, err := a.installationToken(ctx, installation, map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write"}, r.ID)
+	if s := status(err); s == http.StatusNotFound || s == http.StatusUnprocessableEntity || s == http.StatusForbidden {
+		return "", input.Error(no.Error() + ". Kontiner Cargo can open a pull request instead, if the customer accepts that permission of the App on GitHub")
+	}
+	if err != nil {
+		return "", err
+	}
+	var base struct{ Object struct{ Sha string } }
+	err = a.call(ctx, http.MethodGet, address+"/git/ref/heads/"+branch, token, nil, &base)
+	if status(err) == http.StatusNotFound {
+		return "", no // there is no such branch
+	}
+	if err != nil {
+		return "", err
+	}
+
+	own := pullBranch(path, branch)
+	owner, _, _ := strings.Cut(r.FullName, "/")
+	type pull struct {
+		Address string `json:"html_url"`
+	}
+	var open []pull
+	if err := a.call(ctx, http.MethodGet, address+"/pulls?"+url.Values{"state": {"open"}, "head": {owner + ":" + own}, "base": {branch}}.Encode(), token, nil, &open); err != nil {
+		return "", err
+	}
+	// It may have rules for every branch, or allow no pull requests of an App.
+	refused := func(err error) error {
+		if s := status(err); s == http.StatusNotFound || s == http.StatusForbidden || s == http.StatusConflict || s == http.StatusUnprocessableEntity {
+			return input.Error(no.Error() + ". A pull request could not be opened either (" + strconv.Itoa(s) + ")")
+		}
+		return err
+	}
+	if len(open) == 0 {
+		err := a.call(ctx, http.MethodPost, address+"/git/refs", token, map[string]string{"ref": "refs/heads/" + own, "sha": base.Object.Sha}, nil)
+		if status(err) == http.StatusUnprocessableEntity { // left from an earlier pull request
+			err = a.call(ctx, http.MethodPatch, address+"/git/refs/heads/"+own, token, map[string]any{"sha": base.Object.Sha, "force": true}, nil)
+		}
+		if err != nil {
+			return "", refused(err)
+		}
+	}
+	if err := a.write(ctx, token, r.FullName, own, path, content, commitMessage); err != nil {
+		return "", err
+	}
+	if len(open) > 0 {
+		return open[0].Address, nil
+	}
+	var made pull
+	err = a.call(ctx, http.MethodPost, address+"/pulls", token, map[string]string{"title": commitMessage, "head": own, "base": branch,
+		"body": "This adds the workflow that builds this repository and deploys it with Kontiner Cargo. The rules of `" + branch +
+			"` do not let it be committed directly.\n\n**Merge this to start the first build.** After that, every push to `" + branch + "` is built and deployed."}, &made)
+	return made.Address, refused(err)
+}
+
+// receivePull notes that a pull request with a workflow was merged or declined.
+func receivePull(ctx context.Context, tx pgx.Tx, body []byte) error {
+	var in struct {
+		Action string
+		Pull   struct {
+			Address string `json:"html_url"`
+			Merged  bool
+		} `json:"pull_request"`
+		Repository struct{ ID int64 }
+	}
+	if err := json.Unmarshal(body, &in); err != nil || in.Pull.Address == "" || in.Repository.ID == 0 {
+		return input.Error("the body is not an event of a pull request")
+	}
+	if in.Action != "closed" && in.Action != "reopened" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE sources SET pull_request = CASE WHEN $3 THEN '' ELSE pull_request END, pull_request_declined = $4
+		WHERE repository_id = $1 AND pull_request = $2`, in.Repository.ID, in.Pull.Address, in.Pull.Merged, in.Action == "closed" && !in.Pull.Merged)
+	return err
+}
+
+// refusedError says that GitHub does not let the App change a branch.
+type refusedError struct{ error }
+
+func (e refusedError) Unwrap() error { return e.error }
+
 // write makes a file the same as content, or deletes it if that is empty. It
-// leaves a file alone that was not made here.
+// leaves a file alone that was not made here. If GitHub does not allow it, the
+// error is a refusedError.
 func (a *App) write(ctx context.Context, token, repository, branch, path, content, message string) error {
 	address := a.API + "/repos/" + repository + "/contents/" + path
 	var now struct{ Sha, Content string }
@@ -280,8 +394,8 @@ func (a *App) write(ctx context.Context, token, repository, branch, path, conten
 	var out struct{}
 	err = a.call(ctx, method, address, token, in, &out)
 	if s := status(err); slices.Contains([]int{http.StatusNotFound, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity}, s) {
-		return input.Error("GitHub does not let the App write " + path + " to the branch " + branch + " (" + strconv.Itoa(s) +
-			"): the branch must exist, and its rules must let the App write to it")
+		return refusedError{input.Error("GitHub does not let the App write " + path + " to the branch " + branch + " (" + strconv.Itoa(s) +
+			"): the branch must exist, and its rules must let the App write to it")}
 	}
 	return err
 }

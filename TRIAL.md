@@ -115,8 +115,8 @@ On GitHub: Settings, Developer settings, GitHub Apps, New GitHub App.
 - **Callback URL:** `https://cargo.DOMAIN/back`. There is no such page, and that is fine: you copy the values from the address bar.
 - Turn on **Request user authorization (OAuth) during installation**.
 - **Webhook:** active, `https://cargo.DOMAIN/github/webhook`, with a secret from `openssl rand -hex 32`
-- **Repository permissions:** Actions: read. Contents: read and write. Workflows: read and write. Metadata: read is there already. Nothing else.
-- **Events:** Workflow run
+- **Repository permissions:** Actions: read. Contents: read and write. Workflows: read and write. Pull requests: read and write. Metadata: read is there already. Nothing else.
+- **Events:** Workflow run, and Pull request
 - **Where can it be installed:** only on this account
 
 Then make a client secret and a private key, and copy the `.pem` file to A.
@@ -272,7 +272,7 @@ api PUT $A/docker/automatic-deploys '{"enabled":true}'          # a rollback tur
 api PUT $A/docker/repository '{"installationId":NUMBER,"repository":"ACCOUNT/trial-docker","branch":"locked"}'
 ```
 
-It must be an error that says what to do. Then `api GET $A/docker/repository` must still show `main`.
+The answer must have `pullRequest`, the address of a pull request with the workflow. Before it is merged, no build runs. Merge it on GitHub: a build must start, and `api GET $A/docker/repository` must no longer have `pullRequest`. (Until v0.1.4 this was an error, which is what the results below are about.)
 
 **Check 8: webhooks of GitHub (18).** In the settings of the App, under Advanced, the deliveries must have the answer 204.
 

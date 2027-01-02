@@ -59,6 +59,9 @@ type Fake struct {
 	writes        int
 	protected     bool
 	readOnly      bool
+	noPulls       bool
+	branches      map[string]bool // as owner/name@branch, besides main and release/1.0
+	pulls         []Pull
 	runs          map[int64]map[string]any
 	head          string
 }
@@ -88,7 +91,7 @@ func New(t *testing.T) *Fake {
 	if err := os.WriteFile(file, pemKey, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}, files: map[string]string{}, runs: map[int64]map[string]any{}, head: strings.Repeat("c", 40)}
+	f := &Fake{key: k, codes: map[string]string{}, installations: map[int64]Installation{}, picked: map[string]repository{}, files: map[string]string{}, branches: map[string]bool{}, runs: map[int64]map[string]any{}, head: strings.Repeat("c", 40)}
 	if f.App, err = github.New(github.Settings{Name: "cargo-test", ClientID: clientID, ClientSecret: clientSecret, PrivateKeyFile: file, WebhookSecret: webhookSecret}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +109,12 @@ func New(t *testing.T) *Fake {
 	mux.HandleFunc("/repos/{owner}/{repo}/contents/{path...}", f.contents)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run}", f.run)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/git/ref/heads/main", f.ref)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/git/ref/heads/release/1.0", f.ref)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/git/refs", f.makeBranch)
+	mux.HandleFunc("PATCH /repos/{owner}/{repo}/git/refs/heads/{branch...}", f.moveBranch)
+	mux.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/heads/{branch...}", f.deleteBranch)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls", f.listPulls)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls", f.openPull)
 	mux.HandleFunc("GET /actions/.well-known/jwks", f.jwks)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -297,6 +306,13 @@ func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		token += fmt.Sprintf("_%d", in.Repositories[0])
+	}
+	if in.Permissions["pull_requests"] == "write" {
+		if f.noPulls {
+			reply(w, 422, map[string]string{"message": "The permissions requested are not granted to this installation."})
+			return
+		}
+		token = strings.Replace(token, "ghs_", "ghs_pulls-", 1)
 	}
 	if (in.Permissions["actions"] == "read" || in.Permissions["contents"] == "read") && len(in.Repositories) == 1 {
 		token += fmt.Sprintf("_%d", in.Repositories[0])
